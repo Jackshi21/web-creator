@@ -1,0 +1,3551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claude IDE - 与 AI 协作开发</title>
+    <link rel="stylesheet" href="/public/output.css">
+    <link rel="stylesheet" href="/public/font-awesome.min.css">
+    <style>
+        /* Monaco Editor loader */
+        @import url('https://unpkg.com/monaco-editor@0.45.0/min/vs/editor/editor.main.css');
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e1e1e;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #4a4a4a;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #5a5a5a;
+        }
+
+        /* Terminal styles */
+        .terminal-container {
+            background: #1e1e1e;
+            border-top: 1px solid #3a3a3a;
+        }
+
+        /* File tree styles */
+        .file-item:hover {
+            background: #2a2d2e;
+        }
+        .file-item.active {
+            background: #37373d;
+        }
+
+        /* Chat styles */
+        .chat-message {
+            animation: fadeIn 0.3s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Loading indicator */
+        .typing-indicator span {
+            animation: blink 1.4s infinite both;
+        }
+        .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+        .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes blink {
+            0%, 100% { opacity: 0.2; }
+            50% { opacity: 1; }
+        }
+
+        /* Loading spinner */
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3498db;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* 拖动分隔条样式 */
+        .resizer {
+            background: #2d2d2d;
+            transition: background 0.2s;
+            z-index: 10;
+        }
+        .resizer:hover {
+            background: #007acc;
+        }
+        .resizer.resizing {
+            background: #007acc;
+        }
+        .resizer-vertical {
+            width: 6px;
+            cursor: col-resize;
+        }
+        .resizer-horizontal {
+            height: 8px;
+            cursor: row-resize;
+            position: relative;
+            flex-shrink: 0;
+        }
+        /* 增加分隔条的点击区域 */
+        .resizer-horizontal::before {
+            content: '';
+            position: absolute;
+            top: -6px;
+            left: 0;
+            right: 0;
+            height: 20px;
+            background: transparent;
+            pointer-events: none;
+        }
+        .resizer-vertical::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: -6px;
+            width: 20px;
+            background: transparent;
+            pointer-events: none;
+        }
+        /* 禁止拖动时的文本选择 */
+        body.resizing {
+            user-select: none;
+        }
+        body.resizing * {
+            cursor: inherit !important;
+        }
+
+        /* 快速打开面板样式 */
+        .quick-open-panel {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .quick-open-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(2px);
+        }
+
+        .quick-open-container {
+            position: relative;
+            width: 600px;
+            max-width: 90%;
+            background: #1e1e1e;
+            border: 1px solid #3a3a3a;
+            border-radius: 8px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+            max-height: 400px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .quick-open-header {
+            display: flex;
+            align-items: center;
+            padding: 12px 16px;
+            border-bottom: 1px solid #3a3a3a;
+        }
+
+        .quick-open-input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: white;
+            font-size: 14px;
+            margin: 0 12px;
+        }
+
+        .quick-open-input::placeholder {
+            color: #6b7280;
+        }
+
+        .quick-open-close {
+            background: transparent;
+            border: none;
+            color: #9ca3af;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+        }
+
+        .quick-open-close:hover {
+            background: #374151;
+            color: white;
+        }
+
+        .quick-open-results {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+        }
+
+        .quick-open-item {
+            display: flex;
+            align-items: center;
+            padding: 8px 12px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: background 0.15s;
+        }
+
+        .quick-open-item:hover,
+        .quick-open-item.selected {
+            background: #374151;
+        }
+
+        .quick-open-item.selected {
+            background: #3b82f6;
+        }
+
+        .quick-open-name {
+            font-size: 14px;
+            color: white;
+        }
+
+        .quick-open-recent {
+            background: #3b82f6;
+            color: white;
+            font-size: 10px;
+            padding: 2px 6px;
+            border-radius: 10px;
+            margin-left: auto;
+        }
+
+        .quick-open-empty {
+            text-align: center;
+            padding: 40px 20px;
+        }
+
+        .quick-open-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 16px;
+            border-top: 1px solid #3a3a3a;
+            background: #161616;
+            border-radius: 0 0 8px 8px;
+        }
+
+        kbd {
+            font-family: monospace;
+            font-size: 11px;
+        }
+
+        /* 左侧面板标签 */
+        .left-panel-tab {
+            transition: all 0.2s;
+        }
+        .left-panel-tab:hover {
+            background: #374151;
+        }
+        .left-panel-tab[data-panel="files"] {
+            border-bottom-color: #3b82f6;
+        }
+        .left-panel-tab[data-panel="git"] {
+            border-bottom-color: #3b82f6;
+        }
+
+        /* Git 面板样式 */
+        .git-change-item {
+            display: flex;
+            items-center;
+            padding: 8px;
+            background: #374151;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .git-change-item:hover {
+            background: #4b5563;
+        }
+        .git-change-item.selected {
+            background: #3b82f6;
+        }
+        .git-status-modified { color: #fbbf24; }
+        .git-status-added { color: #34d399; }
+        .git-status-deleted { color: #f87171; }
+        .git-status-untracked { color: #9ca3af; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white overflow-hidden">
+    <div class="h-screen flex flex-col">
+        <!-- Top Bar -->
+        <header class="bg-gray-800 border-b border-gray-700 px-4 py-2 flex items-center justify-between">
+            <div class="flex items-center space-x-4">
+                <h1 class="text-xl font-bold text-blue-400">
+                    <i class="fa fa-code"></i> Claude IDE
+                </h1>
+                <div class="flex space-x-2 text-sm">
+                    <button class="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded">文件</button>
+                    <button class="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded">编辑</button>
+                    <button onclick="resetLayout()" class="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded" title="重置面板大小">重置布局</button>
+                    <button class="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded">帮助</button>
+                </div>
+            </div>
+            <div class="flex items-center space-x-4">
+                <span id="cursorPosition" class="text-sm text-gray-400 hidden">
+                    <i class="fa fa-crosshairs"></i> <span id="lineNumber">1</span>:<span id="columnNumber">1</span>
+                </span>
+                <button onclick="openSettingsPanel()" class="p-2 hover:bg-gray-700 rounded" title="设置">
+                    <i class="fa fa-cog text-gray-400 hover:text-white"></i>
+                </button>
+                <span id="status" class="text-sm text-gray-400">
+                    <i class="fa fa-circle text-green-500"></i> 连接到服务器
+                </span>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <div class="flex-1 flex overflow-hidden relative">
+            <!-- Left Sidebar - File Explorer -->
+            <aside id="leftSidebar" class="bg-gray-800 border-r border-gray-700 flex flex-col flex-shrink-0" style="width: 256px;">
+                <!-- 侧边栏标签切换 -->
+                <div class="flex border-b border-gray-700">
+                    <button onclick="switchLeftPanel('files')" class="flex-1 px-3 py-2 text-sm font-medium text-white border-b-2 border-blue-500 left-panel-tab" data-panel="files">
+                        <i class="fa fa-folder mr-1"></i> 文件
+                    </button>
+                    <button onclick="switchLeftPanel('git')" class="flex-1 px-3 py-2 text-sm font-medium text-gray-400 border-b-2 border-transparent hover:text-white left-panel-tab" data-panel="git">
+                        <i class="fa fa-git mr-1"></i> Git
+                    </button>
+                </div>
+
+                <!-- 文件浏览器面板 -->
+                <div id="leftPanelFiles" class="flex-1 flex flex-col">
+                    <div class="p-3 border-b border-gray-700 flex items-center justify-between">
+                        <h2 class="font-semibold text-sm uppercase tracking-wide text-gray-400">
+                            资源管理器
+                        </h2>
+                        <div class="flex space-x-1">
+                            <button onclick="createNewFile()" class="p-1 hover:bg-gray-700 rounded" title="新建文件">
+                                <i class="fa fa-file-o"></i>
+                            </button>
+                            <button onclick="createNewFolder()" class="p-1 hover:bg-gray-700 rounded" title="新建文件夹">
+                                <i class="fa fa-folder-o"></i>
+                            </button>
+                            <button onclick="refreshFiles()" class="p-1 hover:bg-gray-700 rounded" title="刷新">
+                                <i class="fa fa-refresh"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="fileTree" class="flex-1 overflow-y-auto p-2">
+                        <div class="flex items-center justify-center h-full">
+                            <div class="spinner"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Git 面板 -->
+                <div id="leftPanelGit" class="flex-1 flex-col hidden">
+                    <div class="p-3 border-b border-gray-700">
+                        <div class="flex items-center justify-between mb-2">
+                            <h2 class="font-semibold text-sm uppercase tracking-wide text-gray-400">
+                                Git 仓库
+                            </h2>
+                            <button onclick="refreshGitStatus()" class="p-1 hover:bg-gray-700 rounded" title="刷新状态">
+                                <i class="fa fa-refresh"></i>
+                            </button>
+                        </div>
+                        <div id="gitBranchInfo" class="text-xs text-gray-400 mb-2">
+                            <i class="fa fa-code-branch"></i> <span id="currentBranch">加载中...</span>
+                        </div>
+                    </div>
+                    <div class="flex-1 overflow-y-auto p-2">
+                        <div id="gitChanges" class="space-y-2">
+                            <div class="text-center text-gray-400 text-sm py-4">
+                                <i class="fa fa-check-circle text-green-500 text-2xl mb-2"></i>
+                                <p>工作区干净</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="p-3 border-t border-gray-700">
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="gitStageAll()" class="bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded text-xs">
+                                <i class="fa fa-plus"></i> 暂存
+                            </button>
+                            <button onclick="showCommitDialog()" class="bg-green-600 hover:bg-green-700 px-2 py-1 rounded text-xs">
+                                <i class="fa fa-check"></i> 提交
+                            </button>
+                            <button onclick="gitPush()" class="bg-purple-600 hover:bg-purple-700 px-2 py-1 rounded text-xs">
+                                <i class="fa fa-upload"></i> 推送
+                            </button>
+                            <button onclick="showBranchesDialog()" class="bg-gray-600 hover:bg-gray-700 px-2 py-1 rounded text-xs">
+                                <i class="fa fa-code-branch"></i> 分支
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- 垂直分隔条 1：左侧栏和编辑器之间 -->
+            <div class="resizer resizer-vertical flex-shrink-0" id="resizerLeft"></div>
+
+            <!-- Center - Code Editor -->
+            <main class="flex-1 flex flex-col min-w-0">
+                <!-- Tabs -->
+                <div class="bg-gray-800 border-b border-gray-700 flex items-center">
+                    <div id="editorTabs" class="flex space-x-1 px-2">
+                        <!-- Tabs will be rendered here -->
+                    </div>
+                </div>
+                <!-- Editor Container -->
+                <div class="flex-1 flex flex-col overflow-hidden">
+                    <div id="editor" class="flex-1" style="min-height: 0;"></div>
+
+                    <!-- 水平分隔条：编辑器和底部终端之间 -->
+                    <div class="resizer resizer-horizontal flex-shrink-0" id="resizerBottom"></div>
+
+                    <!-- Terminal / Problems / Output -->
+                    <div id="bottomPanel" class="terminal-container flex flex-col flex-shrink-0" style="height: 200px;">
+                        <div class="flex items-center justify-between px-4 py-2 bg-gray-800 border-b border-gray-700">
+                            <div class="flex space-x-4">
+                                <button onclick="switchPanel('terminal')" class="text-sm font-semibold text-white panel-tab" data-panel="terminal">终端</button>
+                                <button onclick="switchPanel('problems')" class="text-sm text-gray-400 hover:text-white panel-tab" data-panel="problems">问题 <span id="problemCount" class="ml-1 bg-red-600 text-xs px-1.5 rounded-full hidden">0</span></button>
+                                <button onclick="switchPanel('output')" class="text-sm text-gray-400 hover:text-white panel-tab" data-panel="output">输出</button>
+                                <button onclick="switchPanel('search')" class="text-sm text-gray-400 hover:text-white panel-tab" data-panel="search">搜索</button>
+                                <button onclick="toggleSplitMode()" class="text-sm text-gray-400 hover:text-white" title="分屏模式">
+                                    <i class="fa fa-columns"></i> 分屏
+                                </button>
+                            </div>
+                            <div class="flex space-x-2">
+                                <button onclick="clearCurrentPanel()" class="p-1 hover:bg-gray-700 rounded" title="清除">
+                                    <i class="fa fa-trash-o"></i>
+                                </button>
+                                <button onclick="toggleTerminal()" class="p-1 hover:bg-gray-700 rounded" title="切换终端">
+                                    <i class="fa fa-chevron-down"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 单面板模式容器 -->
+                        <div id="singlePanelContainer" class="flex-1 overflow-hidden">
+                            <!-- Terminal Panel -->
+                            <div id="panel-terminal" class="panel-content h-full flex flex-col">
+                                <div id="terminal" class="flex-1 p-4 font-mono text-sm overflow-y-auto"></div>
+                                <div class="flex items-center border-t border-gray-700 px-4 py-2 bg-gray-800">
+                                    <span class="text-green-400 mr-2">$</span>
+                                    <input
+                                        type="text"
+                                        id="terminalInput"
+                                        class="flex-1 bg-gray-900 text-white px-2 py-1 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+                                        placeholder="在此输入命令，例如: node test.js"
+                                        onkeypress="handleTerminalInput(event)"
+                                        autofocus
+                                    >
+                                </div>
+                            </div>
+
+                            <!-- Problems Panel -->
+                            <div id="panel-problems" class="panel-content h-full hidden">
+                                <div id="problems" class="h-full p-4 overflow-y-auto">
+                                    <div id="problemsList" class="space-y-2">
+                                        <div class="text-gray-400 text-sm text-center py-4">
+                                            <i class="fa fa-check-circle text-green-500 text-2xl mb-2"></i>
+                                            <p>没有检测到问题</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Output Panel -->
+                            <div id="panel-output" class="panel-content h-full hidden">
+                                <div id="output" class="h-full p-4 font-mono text-sm overflow-y-auto">
+                                    <div class="text-gray-400 text-sm">
+                                        <div class="mb-2 text-blue-400">[系统] Claude IDE 已启动</div>
+                                        <div class="mb-2 text-blue-400">[系统] 等待操作...</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Search Panel -->
+                            <div id="panel-search" class="panel-content h-full hidden flex flex-col">
+                                <!-- Search Options -->
+                                <div class="p-3 border-b border-gray-700 bg-gray-800 space-y-3">
+                                    <!-- Find Input -->
+                                    <div class="flex items-center space-x-2 relative">
+                                        <input
+                                            type="text"
+                                            id="searchFindInput"
+                                            class="flex-1 bg-gray-900 text-white px-3 py-1.5 rounded border border-gray-600 focus:border-blue-500 focus:outline-none text-sm"
+                                            placeholder="查找"
+                                            onkeypress="if(event.key==='Enter') performSearch()"
+                                            onfocus="showSearchHistoryDropdown()"
+                                            oninput="if(this.value==='') showSearchHistoryDropdown()"
+                                        >
+                                        <span id="searchResultCount" class="text-xs text-gray-400 min-w-60"></span>
+                                    </div>
+                                    <!-- Replace Input -->
+                                    <div class="flex items-center space-x-2">
+                                        <input
+                                            type="text"
+                                            id="searchReplaceInput"
+                                            class="flex-1 bg-gray-900 text-white px-3 py-1.5 rounded border border-gray-600 focus:border-blue-500 focus:outline-none text-sm"
+                                            placeholder="替换"
+                                        >
+                                    </div>
+                                    <!-- Options and Actions -->
+                                    <div class="flex items-center justify-between">
+                                        <div class="flex items-center space-x-3 text-xs text-gray-400">
+                                            <label class="flex items-center space-x-1 cursor-pointer">
+                                                <input type="checkbox" id="searchCaseSensitive" class="rounded">
+                                                <span>区分大小写</span>
+                                            </label>
+                                            <label class="flex items-center space-x-1 cursor-pointer">
+                                                <input type="checkbox" id="searchRegex" class="rounded">
+                                                <span>正则表达式</span>
+                                            </label>
+                                            <label class="flex items-center space-x-1 cursor-pointer">
+                                                <input type="checkbox" id="searchWholeWord" class="rounded">
+                                                <span>全字匹配</span>
+                                            </label>
+                                        </div>
+                                        <div class="flex items-center space-x-2">
+                                            <label class="flex items-center space-x-1 cursor-pointer text-xs text-gray-400">
+                                                <input type="checkbox" id="searchAllFiles" class="rounded">
+                                                <span>搜索所有文件</span>
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <!-- Action Buttons -->
+                                    <div class="flex items-center space-x-2">
+                                        <button onclick="performSearch()" class="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm">
+                                            <i class="fa fa-search mr-1"></i> 查找
+                                        </button>
+                                        <button onclick="findNext()" class="px-3 py-1 bg-gray-700 hover:bg-gray-600 text-white rounded text-sm">
+                                            <i class="fa fa-chevron-down mr-1"></i> 下一个
+                                        </button>
+                                        <button onclick="findPrevious()" class="px-3 py-1 bg-gray-700 hover:bg-gray-600 text-white rounded text-sm">
+                                            <i class="fa fa-chevron-up mr-1"></i> 上一个
+                                        </button>
+                                        <button onclick="replaceOne()" class="px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-sm">
+                                            <i class="fa fa-exchange mr-1"></i> 替换
+                                        </button>
+                                        <button onclick="replaceAll()" class="px-3 py-1 bg-green-700 hover:bg-green-800 text-white rounded text-sm">
+                                            <i class="fa fa-exchange mr-1"></i> 全部替换
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- Search Results -->
+                                <div id="searchResults" class="flex-1 overflow-y-auto p-3">
+                                    <div class="text-gray-400 text-sm text-center py-8">
+                                        <i class="fa fa-search text-gray-600 text-3xl mb-3"></i>
+                                        <p>输入搜索内容，按 Enter 或点击查找按钮开始搜索</p>
+                                        <p class="text-xs mt-2">Ctrl+F: 在当前文件中搜索</p>
+                                        <p class="text-xs">Ctrl+Shift+F: 在所有文件中搜索</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 分屏模式容器（初始隐藏） -->
+                        <div id="splitPanelContainer" class="flex-1 hidden" style="display: none;">
+                            <!-- 左侧面板 -->
+                            <div id="splitPanelLeft" class="flex flex-col" style="width: 33.33%;">
+                                <div class="border-b border-gray-700 px-3 py-1 text-xs text-gray-400 bg-gray-800">终端</div>
+                                <div id="terminal-split" class="flex-1 p-2 font-mono text-xs overflow-y-auto"></div>
+                            </div>
+                            <div class="resizer resizer-vertical" id="resizerSplit1"></div>
+
+                            <!-- 中间面板 -->
+                            <div id="splitPanelCenter" class="flex flex-col" style="width: 33.33%;">
+                                <div class="border-b border-gray-700 px-3 py-1 text-xs text-gray-400 bg-gray-800">问题</div>
+                                <div id="problems-split" class="flex-1 p-2 overflow-y-auto"></div>
+                            </div>
+                            <div class="resizer resizer-vertical" id="resizerSplit2"></div>
+
+                            <!-- 右侧面板 -->
+                            <div id="splitPanelRight" class="flex flex-col" style="width: 33.33%;">
+                                <div class="border-b border-gray-700 px-3 py-1 text-xs text-gray-400 bg-gray-800">输出</div>
+                                <div id="output-split" class="flex-1 p-2 font-mono text-xs overflow-y-auto"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            <!-- 垂直分隔条 2：编辑器和右侧聊天窗口之间 -->
+            <div class="resizer resizer-vertical flex-shrink-0" id="resizerRight"></div>
+
+            <!-- Right Sidebar - Chat -->
+            <aside id="rightSidebar" class="bg-gray-800 border-l border-gray-700 flex flex-col flex-shrink-0" style="width: 384px;">
+                <div class="p-3 border-b border-gray-700 flex items-center justify-between">
+                    <h2 class="font-semibold text-sm uppercase tracking-wide text-gray-400">
+                        <i class="fa fa-comments"></i> Claude 助手
+                    </h2>
+                    <button onclick="clearChat()" class="p-1 hover:bg-gray-700 rounded" title="清空对话">
+                        <i class="fa fa-trash-o"></i>
+                    </button>
+                </div>
+                <div id="chatMessages" class="flex-1 overflow-y-auto p-4 space-y-4">
+                    <!-- Chat messages will be rendered here -->
+                    <div class="chat-message">
+                        <div class="flex items-start space-x-3">
+                            <div class="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center flex-shrink-0">
+                                <i class="fa fa-robot"></i>
+                            </div>
+                            <div class="flex-1 bg-gray-700 rounded-lg p-3">
+                                <p class="text-sm">你好！我是 Claude，很高兴帮助你。我现在已连接到后端服务，可以帮你读写文件、执行命令等。有什么我可以帮助你的吗？</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="p-4 border-t border-gray-700">
+                    <div class="flex space-x-2">
+                        <input
+                            type="text"
+                            id="chatInput"
+                            class="flex-1 bg-gray-700 rounded-lg px-4 py-2 outline-none focus:ring-2 focus:ring-blue-500"
+                            placeholder="输入消息..."
+                            onkeypress="handleChatInput(event)"
+                        >
+                        <button
+                            onclick="sendMessage()"
+                            class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg"
+                        >
+                            <i class="fa fa-paper-plane"></i>
+                        </button>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- Monaco Editor -->
+    <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
+    <script>
+        // API 配置
+        const API_BASE = 'http://localhost:3000/api';
+
+        // Initialize Monaco Editor
+        require.config({ paths: { vs: 'https://unpkg.com/monaco-editor@0.45.0/min/vs' } });
+
+        let editor;
+        let currentFile = null;
+        let openTabs = [];
+        let fileSystem = {};
+        let currentWorkDir = '';
+        let currentPanel = 'terminal';
+        let problems = [];
+        let outputHistory = [];
+        let isSplitMode = false;
+
+        // ========== 拖动调整大小功能 ==========
+
+        // 初始化拖动功能
+        function initResizers() {
+            initLeftResizer();
+            initRightResizer();
+            initBottomResizer();
+            initSplitResizers();
+            loadLayout();
+        }
+
+        // 左侧分隔条：调整左侧栏宽度
+        function initLeftResizer() {
+            const resizer = document.getElementById('resizerLeft');
+            const leftSidebar = document.getElementById('leftSidebar');
+            let isResizing = false;
+
+            resizer.addEventListener('mousedown', (e) => {
+                isResizing = true;
+                resizer.classList.add('resizing');
+                document.body.classList.add('resizing');
+                e.preventDefault();
+                e.stopPropagation();
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isResizing) return;
+
+                const newWidth = e.clientX;
+                const minWidth = 150;
+                const maxWidth = 600;
+
+                if (newWidth >= minWidth && newWidth <= maxWidth) {
+                    leftSidebar.style.width = newWidth + 'px';
+                    if (editor) editor.layout();
+                }
+            });
+
+            document.addEventListener('mouseup', () => {
+                if (isResizing) {
+                    isResizing = false;
+                    resizer.classList.remove('resizing');
+                    document.body.classList.remove('resizing');
+                    saveLayout();
+                    const finalWidth = leftSidebar.offsetWidth;
+                    addOutput(`左侧栏宽度调整为: ${finalWidth}px`, 'info', '界面');
+                }
+            });
+        }
+
+        // 右侧分隔条：调整右侧聊天窗口宽度
+        function initRightResizer() {
+            const resizer = document.getElementById('resizerRight');
+            const rightSidebar = document.getElementById('rightSidebar');
+            let isResizing = false;
+
+            resizer.addEventListener('mousedown', (e) => {
+                isResizing = true;
+                resizer.classList.add('resizing');
+                document.body.classList.add('resizing');
+                e.preventDefault();
+                e.stopPropagation();
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isResizing) return;
+
+                const windowWidth = window.innerWidth;
+                const newWidth = windowWidth - e.clientX;
+                const minWidth = 250;
+                const maxWidth = 600;
+
+                if (newWidth >= minWidth && newWidth <= maxWidth) {
+                    rightSidebar.style.width = newWidth + 'px';
+                    if (editor) editor.layout();
+                }
+            });
+
+            document.addEventListener('mouseup', () => {
+                if (isResizing) {
+                    isResizing = false;
+                    resizer.classList.remove('resizing');
+                    document.body.classList.remove('resizing');
+                    saveLayout();
+                    const finalWidth = rightSidebar.offsetWidth;
+                    addOutput(`右侧栏宽度调整为: ${finalWidth}px`, 'info', '界面');
+                }
+            });
+        }
+
+        // 底部分隔条：调整底部终端高度
+        function initBottomResizer() {
+            const resizer = document.getElementById('resizerBottom');
+            const bottomPanel = document.getElementById('bottomPanel');
+            const editorDiv = document.getElementById('editor');
+
+            if (!resizer || !bottomPanel) {
+                console.error('底部拖动初始化失败：找不到元素');
+                return;
+            }
+
+            let isResizing = false;
+            let startY = 0;
+            let startHeight = 0;
+
+            resizer.addEventListener('mousedown', (e) => {
+                isResizing = true;
+                startY = e.clientY;
+                startHeight = bottomPanel.offsetHeight;
+                resizer.classList.add('resizing');
+                document.body.classList.add('resizing');
+                e.preventDefault();
+                e.stopPropagation();
+                console.log('开始拖动底部面板');
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isResizing) return;
+
+                const deltaY = startY - e.clientY;
+                const newHeight = startHeight + deltaY;
+                const minHeight = 80;
+                const maxHeight = window.innerHeight - 150;
+
+                if (newHeight >= minHeight && newHeight <= maxHeight) {
+                    bottomPanel.style.height = newHeight + 'px';
+                    bottomPanel.style.flexShrink = '0';
+                    if (editor) editor.layout();
+                }
+            });
+
+            document.addEventListener('mouseup', () => {
+                if (isResizing) {
+                    isResizing = false;
+                    resizer.classList.remove('resizing');
+                    document.body.classList.remove('resizing');
+                    saveLayout();
+                    const finalHeight = bottomPanel.offsetHeight;
+                    addOutput(`底部面板高度调整为: ${finalHeight}px`, 'info', '界面');
+                    console.log('拖动完成，最终高度:', finalHeight);
+                }
+            });
+
+            console.log('底部拖动功能初始化成功');
+        }
+
+        // 保存布局到 localStorage
+        function saveLayout() {
+            const layout = {
+                leftSidebar: document.getElementById('leftSidebar').style.width,
+                rightSidebar: document.getElementById('rightSidebar').style.width,
+                bottomPanel: document.getElementById('bottomPanel').style.height
+            };
+            localStorage.setItem('claude-ide-layout', JSON.stringify(layout));
+        }
+
+        // 从 localStorage 加载布局
+        function loadLayout() {
+            try {
+                const savedLayout = localStorage.getItem('claude-ide-layout');
+                if (savedLayout) {
+                    const layout = JSON.parse(savedLayout);
+                    if (layout.leftSidebar) {
+                        document.getElementById('leftSidebar').style.width = layout.leftSidebar;
+                    }
+                    if (layout.rightSidebar) {
+                        document.getElementById('rightSidebar').style.width = layout.rightSidebar;
+                    }
+                    if (layout.bottomPanel) {
+                        document.getElementById('bottomPanel').style.height = layout.bottomPanel;
+                    }
+                    addOutput('已保存的布局已加载', 'success', '界面');
+                }
+            } catch (error) {
+                console.error('加载布局失败:', error);
+            }
+        }
+
+        // 重置布局
+        function resetLayout() {
+            document.getElementById('leftSidebar').style.width = '256px';
+            document.getElementById('rightSidebar').style.width = '384px';
+            document.getElementById('bottomPanel').style.height = '200px';
+            saveLayout();
+            if (editor) editor.layout();
+            addOutput('布局已重置为默认值', 'success', '界面');
+        }
+
+        // ========== 光标位置显示功能 ==========
+
+        let lastCursorPosition = { line: 1, column: 1 };
+        let isEditorFocused = false;
+
+        function initCursorPosition() {
+            if (!editor) return;
+
+            // 监听光标位置变化
+            editor.onDidChangeCursorPosition((e) => {
+                const position = e.position;
+                lastCursorPosition = {
+                    line: position.lineNumber,
+                    column: position.column
+                };
+                updateCursorPositionDisplay();
+            });
+
+            // 监听编辑器焦点变化
+            editor.onDidFocusEditorText(() => {
+                isEditorFocused = true;
+                document.getElementById('cursorPosition').classList.remove('hidden');
+                updateCursorPositionDisplay();
+            });
+
+            editor.onDidBlurEditorText(() => {
+                isEditorFocused = false;
+                // 离开编辑器时，保持显示最后的位置
+            });
+
+            // 显示光标位置
+            document.getElementById('cursorPosition').classList.remove('hidden');
+            updateCursorPositionDisplay();
+        }
+
+        function updateCursorPositionDisplay() {
+            const lineElement = document.getElementById('lineNumber');
+            const columnElement = document.getElementById('columnNumber');
+
+            if (lineElement && columnElement) {
+                lineElement.textContent = lastCursorPosition.line;
+                columnElement.textContent = lastCursorPosition.column;
+            }
+        }
+
+        // ========== 分屏模式功能 ==========
+
+        // 初始化分屏拖动
+        function initSplitResizers() {
+            initSplitResizer1();
+            initSplitResizer2();
+        }
+
+        // 分屏分隔条1
+        function initSplitResizer1() {
+            const resizer = document.getElementById('resizerSplit1');
+            const leftPanel = document.getElementById('splitPanelLeft');
+            const centerPanel = document.getElementById('splitPanelCenter');
+            let isResizing = false;
+
+            resizer.addEventListener('mousedown', (e) => {
+                if (!isSplitMode) return;
+                isResizing = true;
+                resizer.classList.add('resizing');
+                document.body.classList.add('resizing');
+                e.preventDefault();
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isResizing || !isSplitMode) return;
+
+                const container = document.getElementById('splitPanelContainer');
+                const containerRect = container.getBoundingClientRect();
+                const newWidth = e.clientX - containerRect.left;
+                const minWidth = 100;
+                const maxWidth = containerRect.width - 200;
+
+                if (newWidth >= minWidth && newWidth <= maxWidth) {
+                    leftPanel.style.width = newWidth + 'px';
+                }
+            });
+
+            document.addEventListener('mouseup', () => {
+                if (isResizing) {
+                    isResizing = false;
+                    resizer.classList.remove('resizing');
+                    document.body.classList.remove('resizing');
+                }
+            });
+        }
+
+        // 分屏分隔条2
+        function initSplitResizer2() {
+            const resizer = document.getElementById('resizerSplit2');
+            const centerPanel = document.getElementById('splitPanelCenter');
+            const rightPanel = document.getElementById('splitPanelRight');
+            let isResizing = false;
+
+            resizer.addEventListener('mousedown', (e) => {
+                if (!isSplitMode) return;
+                isResizing = true;
+                resizer.classList.add('resizing');
+                document.body.classList.add('resizing');
+                e.preventDefault();
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isResizing || !isSplitMode) return;
+
+                const container = document.getElementById('splitPanelContainer');
+                const leftPanel = document.getElementById('splitPanelLeft');
+                const containerRect = container.getBoundingClientRect();
+                const leftWidth = leftPanel.offsetWidth;
+                const newCenterWidth = e.clientX - containerRect.left - leftWidth;
+                const minWidth = 100;
+                const maxWidth = containerRect.width - leftWidth - 100;
+
+                if (newCenterWidth >= minWidth && newCenterWidth <= maxWidth) {
+                    centerPanel.style.width = newCenterWidth + 'px';
+                    rightPanel.style.width = 'auto';
+                }
+            });
+
+            document.addEventListener('mouseup', () => {
+                if (isResizing) {
+                    isResizing = false;
+                    resizer.classList.remove('resizing');
+                    document.body.classList.remove('resizing');
+                }
+            });
+        }
+
+        // 切换分屏模式
+        function toggleSplitMode() {
+            isSplitMode = !isSplitMode;
+            const singleContainer = document.getElementById('singlePanelContainer');
+            const splitContainer = document.getElementById('splitPanelContainer');
+
+            if (isSplitMode) {
+                // 切换到分屏模式
+                singleContainer.classList.add('hidden');
+                splitContainer.classList.remove('hidden');
+                splitContainer.style.display = 'flex';
+
+                // 复制内容到分屏面板
+                syncSplitPanels();
+
+                addOutput('已切换到分屏模式', 'success', '界面');
+            } else {
+                // 切换回单面板模式
+                singleContainer.classList.remove('hidden');
+                splitContainer.classList.add('hidden');
+                splitContainer.style.display = 'none';
+
+                addOutput('已切换到单面板模式', 'success', '界面');
+            }
+        }
+
+        // 同步分屏面板内容
+        function syncSplitPanels() {
+            // 复制终端内容
+            const terminalContent = document.getElementById('terminal').innerHTML;
+            document.getElementById('terminal-split').innerHTML = terminalContent;
+
+            // 复制问题内容
+            const problemsContent = document.getElementById('problemsList').innerHTML;
+            document.getElementById('problems-split').innerHTML = problemsContent;
+
+            // 复制输出内容
+            const outputContent = document.getElementById('output').innerHTML;
+            document.getElementById('output-split').innerHTML = outputContent;
+        }
+
+        // 初始化编辑器
+        require(['vs/editor/editor.main'], function () {
+            editor = monaco.editor.create(document.getElementById('editor'), {
+                value: '// 欢迎使用 Claude IDE\n// 正在连接服务器...',
+                language: 'javascript',
+                theme: 'vs-dark',
+                automaticLayout: true,
+                fontSize: 14,
+                minimap: { enabled: true },
+                scrollBeyondLastLine: false,
+                wordWrap: 'on'
+            });
+
+            // 添加右键菜单搜索功能
+            editor.addAction({
+                id: 'search-selection',
+                label: '搜索选中文本',
+                keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyF],
+                contextMenuGroupId: 'navigation',
+                contextMenuOrder: 1,
+                run: function(ed) {
+                    const selection = ed.getSelection();
+                    const model = ed.getModel();
+                    const selectedText = model.getValueInRange(selection);
+
+                    if (selectedText) {
+                        document.getElementById('searchFindInput').value = selectedText;
+                        showSearchPanel();
+                        performSearch();
+                    } else {
+                        showSearchPanel();
+                    }
+                }
+            });
+
+            // 添加在所有文件中搜索选中文本
+            editor.addAction({
+                id: 'search-selection-all-files',
+                label: '在所有文件中搜索选中文本',
+                keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyF],
+                contextMenuGroupId: 'navigation',
+                contextMenuOrder: 2,
+                run: function(ed) {
+                    const selection = ed.getSelection();
+                    const model = ed.getModel();
+                    const selectedText = model.getValueInRange(selection);
+
+                    if (selectedText) {
+                        document.getElementById('searchFindInput').value = selectedText;
+                        document.getElementById('searchAllFiles').checked = true;
+                        showSearchPanel();
+                        performSearch();
+                    } else {
+                        document.getElementById('searchAllFiles').checked = true;
+                        showSearchPanel();
+                    }
+                }
+            });
+
+            // 初始化光标位置显示
+            initCursorPosition();
+            addOutput('✅ 光标位置显示已启用', 'success', '界面');
+
+            // 初始化快速打开功能
+            initQuickOpen();
+            addOutput('✅ 快速打开功能已启用 (Ctrl+P)', 'success', '界面');
+
+            // 初始化拖动功能
+            initResizers();
+            addOutput('✅ 拖动调整功能已启用', 'success', '界面');
+
+            // 加载用户设置
+            loadSettings();
+            addOutput('✅ 用户设置已加载', 'success', '界面');
+
+            // 加载搜索历史
+            loadSearchHistory();
+
+            // 开始连接后端服务
+            addOutput('='.repeat(50), 'info', '系统');
+            addOutput('🚀 Claude IDE 启动完成', 'info', '系统');
+            addOutput('='.repeat(50), 'info', '系统');
+
+            // 加载文件树（会触发连接测试）
+            loadFileTree();
+        });
+
+        // ========== API 调用函数 ==========
+
+        // 加载文件树
+        async function loadFileTree(path = null) {
+            try {
+                addOutput('正在连接到后端服务...', 'info', '系统');
+                addOutput('正在加载文件树...', 'info', '文件系统');
+
+                const url = path ? `${API_BASE}/files?path=${encodeURIComponent(path)}` : `${API_BASE}/files`;
+                const response = await fetch(url);
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                fileSystem = data;
+                renderFileTree();
+                updateStatus('文件已加载', 'success');
+
+                const itemCount = Object.keys(data).length;
+                addOutput(`✅ 后端服务连接成功！`, 'success', '系统');
+                addOutput(`📁 文件树加载成功，包含 ${itemCount} 个项`, 'success', '文件系统');
+            } catch (error) {
+                console.error('加载文件树失败:', error);
+                updateStatus('连接失败: ' + error.message, 'error');
+
+                addOutput(`❌ 后端服务连接失败！`, 'error', '系统');
+                addOutput(`错误详情: ${error.message}`, 'error', '文件系统');
+                addOutput(`请检查:`, 'warning', '系统');
+                addOutput(`1. 后端服务是否正在运行 (端口 3000)`, 'warning', '系统');
+                addOutput(`2. 浏览器控制台是否有错误信息 (F12)`, 'warning', '系统');
+
+                addProblem('连接', 0, `无法连接到后端服务: ${error.message}`, 'error');
+                document.getElementById('fileTree').innerHTML = `
+                    <div class="text-center text-red-400 p-4">
+                        <i class="fa fa-exclamation-triangle mb-2 text-2xl"></i>
+                        <p class="text-sm font-semibold">连接服务器失败</p>
+                        <p class="text-xs text-gray-400 mt-2">请确保后端服务正在运行</p>
+                    </div>
+                `;
+            }
+        }
+
+        // 获取文件内容
+        async function loadFileContent(filePath) {
+            try {
+                addOutput(`正在加载文件: ${filePath}`, 'info', '编辑器');
+                const response = await fetch(`${API_BASE}/file/content?path=${encodeURIComponent(filePath)}`);
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                addOutput(`文件加载成功: ${filePath}`, 'success', '编辑器');
+                return data;
+            } catch (error) {
+                console.error('加载文件失败:', error);
+                updateStatus('加载文件失败: ' + error.message, 'error');
+                addOutput(`❌ 文件不存在或无法访问: ${filePath}`, 'error', '编辑器');
+                addOutput(`错误详情: ${error.message}`, 'error', '编辑器');
+
+                // 从最近文件列表中移除无效路径
+                const index = recentFiles.indexOf(filePath);
+                if (index > -1) {
+                    recentFiles.splice(index, 1);
+                    localStorage.setItem('claude-ide-recent-files', JSON.stringify(recentFiles));
+                    addOutput(`🧹 已从最近文件中移除无效路径`, 'info', '编辑器');
+                }
+
+                addProblem(filePath, 0, `文件不存在或无法访问`, 'error');
+                return null;
+            }
+        }
+
+        // 保存文件
+        async function saveFile(filePath, content) {
+            try {
+                addOutput(`正在保存文件: ${filePath}`, 'info', '编辑器');
+                const response = await fetch(`${API_BASE}/file/save`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: filePath, content })
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                updateStatus('文件已保存', 'success');
+                addOutput(`文件保存成功: ${filePath}`, 'success', '编辑器');
+                return true;
+            } catch (error) {
+                console.error('保存文件失败:', error);
+                updateStatus('保存失败: ' + error.message, 'error');
+                addOutput(`保存文件失败: ${error.message}`, 'error', '编辑器');
+                addProblem(filePath, 0, error.message, 'error');
+                return false;
+            }
+        }
+
+        // 创建文件
+        async function createFile(filePath, content = '') {
+            try {
+                const response = await fetch(`${API_BASE}/file/create`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: filePath, content })
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                updateStatus('文件已创建', 'success');
+                await loadFileTree();
+                return true;
+            } catch (error) {
+                console.error('创建文件失败:', error);
+                updateStatus('创建失败: ' + error.message, 'error');
+                return false;
+            }
+        }
+
+        // 创建文件夹
+        async function createFolder(folderPath) {
+            try {
+                const response = await fetch(`${API_BASE}/folder/create`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: folderPath })
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                updateStatus('文件夹已创建', 'success');
+                await loadFileTree();
+                return true;
+            } catch (error) {
+                console.error('创建文件夹失败:', error);
+                updateStatus('创建失败: ' + error.message, 'error');
+                return false;
+            }
+        }
+
+        // 删除文件
+        async function deleteFile(filePath) {
+            // 获取文件名用于提示
+            const fileName = filePath.split('\\').pop();
+
+            // 确认删除
+            if (!confirm(`确定要删除文件 "${fileName}" 吗？`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_BASE}/file/delete?path=${encodeURIComponent(filePath)}`, {
+                    method: 'DELETE'
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                updateStatus('文件已删除', 'success');
+
+                // 如果删除的是当前打开的文件，关闭标签页
+                if (currentFile?.path === filePath) {
+                    closeTab(filePath);
+                }
+
+                // 从最近打开列表中移除
+                const recentIndex = recentFiles.indexOf(filePath);
+                if (recentIndex > -1) {
+                    recentFiles.splice(recentIndex, 1);
+                    localStorage.setItem('claude-ide-recent-files', JSON.stringify(recentFiles));
+                }
+
+                // 刷新文件树
+                await loadFileTree();
+                return true;
+            } catch (error) {
+                console.error('删除文件失败:', error);
+                updateStatus('删除失败: ' + error.message, 'error');
+                return false;
+            }
+        }
+
+        // 执行命令
+        async function executeCommandOnServer(command) {
+            try {
+                const response = await fetch(`${API_BASE}/command/execute`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ command })
+                });
+                const data = await response.json();
+
+                return data;
+            } catch (error) {
+                console.error('执行命令失败:', error);
+                return { success: false, output: error.message, error: error.message };
+            }
+        }
+
+        // 发送聊天消息到服务器
+        async function sendChatMessageToServer(message, history) {
+            try {
+                const response = await fetch(`${API_BASE}/chat`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message, history })
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                return data;
+            } catch (error) {
+                console.error('发送消息失败:', error);
+                addOutput(`AI 响应失败: ${error.message}`, 'error', '聊天');
+                return { response: '抱歉，发送消息失败: ' + error.message };
+            }
+        }
+
+        // ========== 文件树渲染 ==========
+
+        function renderFileTree() {
+            const container = document.getElementById('fileTree');
+            container.innerHTML = renderFolder(fileSystem, '');
+        }
+
+        function renderFolder(items, path) {
+            let html = '';
+            const sortedKeys = Object.keys(items).sort((a, b) => {
+                const aIsFolder = items[a].type === 'folder';
+                const bIsFolder = items[b].type === 'folder';
+                if (aIsFolder && !bIsFolder) return -1;
+                if (!aIsFolder && bIsFolder) return 1;
+                return a.localeCompare(b);
+            });
+
+            for (const name of sortedKeys) {
+                const item = items[name];
+                const fullPath = path ? `${path}/${name}` : name;
+                const fullPathWin = fullPath.replace(/\//g, '\\');
+
+                if (item.type === 'folder') {
+                    html += `
+                        <div class="folder">
+                            <div class="file-item flex items-center px-2 py-1 cursor-pointer rounded" onclick="toggleFolder(this, '${fullPathWin}')">
+                                <i class="fa fa-chevron-right mr-2 text-xs transition-transform"></i>
+                                <i class="fa fa-folder text-yellow-500 mr-2"></i>
+                                <span class="text-sm">${name}</span>
+                            </div>
+                            <div class="hidden ml-4 pl-2 border-l border-gray-700" data-path="${fullPathWin}">
+                                ${renderFolder(item.children, fullPath)}
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    const icon = getFileIcon(name);
+                    const escapedPath = fullPathWin.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    html += `
+                        <div class="file-item flex items-center px-2 py-1 cursor-pointer rounded group" onclick="openFile('${fullPathWin}')">
+                            <i class="mr-2"></i>
+                            <i class="${icon} mr-2"></i>
+                            <span class="text-sm flex-1">${name}</span>
+                            <button onclick="event.stopPropagation(); deleteFile('${escapedPath}')" class="opacity-0 group-hover:opacity-100 hover:bg-red-600 hover:text-white p-1 rounded text-gray-400 transition-opacity" title="删除文件">
+                                <i class="fa fa-trash text-xs"></i>
+                            </button>
+                        </div>
+                    `;
+                }
+            }
+            return html;
+        }
+
+        function getFileIcon(filename) {
+            const ext = filename.split('.').pop();
+            const icons = {
+                'js': 'fa fa-file-text-o text-yellow-400',
+                'jsx': 'fa fa-file-text-o text-yellow-400',
+                'ts': 'fa fa-file-text-o text-blue-400',
+                'tsx': 'fa fa-file-text-o text-blue-400',
+                'html': 'fa fa-file-code-o text-orange-400',
+                'css': 'fa fa-file-code-o text-blue-400',
+                'json': 'fa fa-file-code-o text-green-400',
+                'md': 'fa fa-file-text-o text-gray-400',
+                'py': 'fa fa-file-text-o text-blue-300',
+                'java': 'fa fa-file-text-o text-red-400',
+                'go': 'fa fa-file-text-o text-cyan-400',
+                'rs': 'fa fa-file-text-o text-orange-500',
+                'default': 'fa fa-file-o text-gray-400'
+            };
+            return icons[ext] || icons['default'];
+        }
+
+        function toggleFolder(element, path) {
+            const chevron = element.querySelector('.fa-chevron-right');
+            const children = element.nextElementSibling;
+            chevron.classList.toggle('rotate-90');
+            children.classList.toggle('hidden');
+
+            // 如果是第一次展开，加载子目录内容
+            if (!chevron.classList.contains('loaded') && !children.classList.contains('hidden')) {
+                chevron.classList.add('loaded');
+            }
+        }
+
+        // ========== 文件操作 ==========
+
+        async function openFile(path) {
+            try {
+                updateStatus('正在加载文件...', 'loading');
+
+                const data = await loadFileContent(path);
+                if (!data) return;
+
+                currentFile = { path, name: path.split('\\').pop() };
+
+                // 更新编辑器
+                editor.setValue(data.content);
+                monaco.editor.setModelLanguage(editor.getModel(), data.language);
+
+                // 更新标签页
+                updateTabs(path, currentFile.name);
+
+                // 更新活动状态
+                document.querySelectorAll('.file-item').forEach(item => {
+                    item.classList.remove('active');
+                });
+                event?.target?.closest('.file-item')?.classList.add('active');
+
+                updateStatus('文件已加载', 'success');
+
+                // 记录到最近打开的文件
+                recordRecentFile(path);
+            } catch (error) {
+                console.error('打开文件失败:', error);
+                updateStatus('打开文件失败', 'error');
+            }
+        }
+
+        function updateTabs(path, filename) {
+            const tabsContainer = document.getElementById('editorTabs');
+
+            // 如果提供了 path 和 filename，添加新标签
+            if (path && filename) {
+                if (!openTabs.find(t => t.path === path)) {
+                    openTabs.push({ path, name: filename });
+                }
+            }
+
+            // 过滤掉无效的标签（path 或 name 为 undefined）
+            openTabs = openTabs.filter(tab => tab.path && tab.name);
+
+            // 如果没有有效标签，清空容器
+            if (openTabs.length === 0) {
+                tabsContainer.innerHTML = '';
+                return;
+            }
+
+            // 渲染标签
+            tabsContainer.innerHTML = openTabs.map(tab => {
+                // 确保转义路径中的特殊字符，防止 JavaScript 错误
+                const escapedPath = tab.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                const isActive = currentFile && currentFile.path === tab.path;
+
+                return `
+                    <div class="flex items-center px-3 py-2 bg-gray-700 hover:bg-gray-600 cursor-pointer border-r border-gray-600 ${isActive ? 'bg-gray-600' : ''}" onclick="openFile('${escapedPath}')">
+                        <span class="text-sm mr-2">${tab.name}</span>
+                        <button onclick="event.stopPropagation(); closeTab('${escapedPath}')" class="hover:bg-gray-500 rounded p-1">
+                            <i class="fa fa-times text-xs"></i>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function closeTab(path) {
+            // 过滤掉要关闭的标签
+            openTabs = openTabs.filter(t => t.path !== path);
+
+            if (openTabs.length > 0) {
+                // 打开最后一个标签
+                const lastTab = openTabs[openTabs.length - 1];
+                if (lastTab && lastTab.path) {
+                    openFile(lastTab.path);
+                }
+            } else {
+                // 没有标签了，清空编辑器
+                editor.setValue('// 请从左侧选择一个文件开始编辑');
+                currentFile = null;
+                updateTabs();
+            }
+        }
+
+        function createNewFile() {
+            const filename = prompt('请输入文件名（如: test.js）:');
+            if (!filename) return;
+
+            // 检查文件名是否包含路径分隔符
+            if (filename.includes('\\') || filename.includes('/')) {
+                alert('文件名不能包含路径分隔符');
+                return;
+            }
+
+            let fullPath;
+            if (currentFile?.path) {
+                // 获取当前文件的父目录
+                const lastSeparatorIndex = currentFile.path.lastIndexOf('\\');
+                if (lastSeparatorIndex > 0) {
+                    fullPath = currentFile.path.substring(0, lastSeparatorIndex) + '\\' + filename;
+                } else {
+                    // 当前文件在根目录，直接使用文件名
+                    fullPath = filename;
+                }
+            } else {
+                // 没有打开的文件，在根目录创建
+                fullPath = filename;
+            }
+
+            createFile(fullPath, `// ${filename}\n`).then(success => {
+                if (success) openFile(fullPath);
+            });
+        }
+
+        function createNewFolder() {
+            const foldername = prompt('请输入文件夹名:');
+            if (!foldername) return;
+
+            // 检查文件夹名是否包含路径分隔符
+            if (foldername.includes('\\') || foldername.includes('/')) {
+                alert('文件夹名不能包含路径分隔符');
+                return;
+            }
+
+            let fullPath;
+            if (currentFile?.path) {
+                // 获取当前文件的父目录
+                const lastSeparatorIndex = currentFile.path.lastIndexOf('\\');
+                if (lastSeparatorIndex > 0) {
+                    fullPath = currentFile.path.substring(0, lastSeparatorIndex) + '\\' + foldername;
+                } else {
+                    // 当前文件在根目录，直接使用文件夹名
+                    fullPath = foldername;
+                }
+            } else {
+                // 没有打开的文件，在根目录创建
+                fullPath = foldername;
+            }
+
+            createFolder(fullPath);
+        }
+
+        function refreshFiles() {
+            loadFileTree();
+            updateStatus('正在刷新...', 'loading');
+        }
+
+        // ========== 终端功能 ==========
+
+        let terminalHistory = [];
+        let historyIndex = -1;
+
+        function handleTerminalInput(event) {
+            if (event.key === 'Enter') {
+                const input = document.getElementById('terminalInput');
+                const command = input.value.trim();
+
+                if (command) {
+                    executeCommand(command);
+                    terminalHistory.push(command);
+                    historyIndex = terminalHistory.length;
+                }
+
+                input.value = '';
+            } else if (event.key === 'ArrowUp') {
+                if (historyIndex > 0) {
+                    historyIndex--;
+                    document.getElementById('terminalInput').value = terminalHistory[historyIndex];
+                }
+            } else if (event.key === 'ArrowDown') {
+                if (historyIndex < terminalHistory.length - 1) {
+                    historyIndex++;
+                    document.getElementById('terminalInput').value = terminalHistory[historyIndex];
+                } else {
+                    historyIndex = terminalHistory.length;
+                    document.getElementById('terminalInput').value = '';
+                }
+            }
+        }
+
+        async function executeCommand(command) {
+            const terminal = document.getElementById('terminal');
+            const terminalSplit = document.getElementById('terminal-split');
+            const timestamp = new Date().toLocaleTimeString();
+
+            // 命令显示的HTML
+            const commandHtml = `
+                <div class="mb-1">
+                    <span class="text-gray-400">[${timestamp}]</span>
+                    <span class="text-green-400">$</span>
+                    <span class="text-white">${escapeHtml(command)}</span>
+                </div>
+            `;
+
+            // 添加命令到终端
+            terminal.innerHTML += commandHtml;
+
+            if (command === 'clear') {
+                clearTerminal();
+                addOutput('终端已清空', 'info', '终端');
+                return;
+            }
+
+            addOutput(`执行命令: ${command}`, 'info', '终端');
+
+            // 执行命令
+            const result = await executeCommandOnServer(command);
+
+            let outputHtml = '';
+            if (result.output) {
+                outputHtml = `<pre class="text-gray-300 mb-2 ml-4 whitespace-pre-wrap">${escapeHtml(result.output)}</pre>`;
+                terminal.innerHTML += outputHtml;
+                addOutput(`命令输出: ${result.output.substring(0, 100)}${result.output.length > 100 ? '...' : ''}`, 'info', '终端');
+            }
+
+            if (result.error && !result.success) {
+                const errorHtml = `<div class="text-red-400 mb-2 ml-4">${escapeHtml(result.error)}</div>`;
+                terminal.innerHTML += errorHtml;
+                addOutput(`命令错误: ${result.error}`, 'error', '终端');
+                addProblem('终端', 0, `命令执行失败: ${command} - ${result.error}`, 'error');
+            } else {
+                addOutput(`命令执行成功: ${command}`, 'success', '终端');
+            }
+
+            terminal.scrollTop = terminal.scrollHeight;
+
+            // 如果在分屏模式，同步更新分屏面板
+            if (isSplitMode) {
+                terminalSplit.innerHTML += commandHtml;
+                if (outputHtml) terminalSplit.innerHTML += outputHtml;
+                if (result.error && !result.success) {
+                    terminalSplit.innerHTML += `<div class="text-red-400 mb-2 ml-4">${escapeHtml(result.error)}</div>`;
+                }
+                terminalSplit.scrollTop = terminalSplit.scrollHeight;
+            }
+        }
+
+        function clearTerminal() {
+            document.getElementById('terminal').innerHTML = '';
+        }
+
+        function toggleTerminal() {
+            const terminal = document.querySelector('.terminal-container');
+            const icon = document.querySelector('[onclick="toggleTerminal()"] i');
+
+            if (terminal.style.height === '30px') {
+                terminal.style.height = '200px';
+                icon.classList.remove('fa-chevron-up');
+                icon.classList.add('fa-chevron-down');
+            } else {
+                terminal.style.height = '30px';
+                icon.classList.remove('fa-chevron-down');
+                icon.classList.add('fa-chevron-up');
+            }
+        }
+
+        // ========== 面板管理 ==========
+
+        function switchPanel(panelName) {
+            // 如果在分屏模式，提示用户切换回单面板模式
+            if (isSplitMode) {
+                addOutput('请先退出分屏模式再切换面板', 'warning', '界面');
+                return;
+            }
+
+            // 隐藏所有面板
+            document.querySelectorAll('.panel-content').forEach(panel => {
+                panel.classList.add('hidden');
+            });
+
+            // 显示选中的面板
+            document.getElementById(`panel-${panelName}`).classList.remove('hidden');
+
+            // 更新标签样式
+            document.querySelectorAll('.panel-tab').forEach(tab => {
+                if (tab.dataset.panel === panelName) {
+                    tab.classList.remove('text-gray-400');
+                    tab.classList.add('text-white', 'font-semibold');
+                } else {
+                    tab.classList.add('text-gray-400');
+                    tab.classList.remove('text-white', 'font-semibold');
+                }
+            });
+
+            currentPanel = panelName;
+
+            // 如果切换到问题面板，自动滚动到最新问题
+            if (panelName === 'problems') {
+                const problemsContainer = document.getElementById('problems');
+                problemsContainer.scrollTop = problemsContainer.scrollHeight;
+            }
+
+            // 如果切换到输出面板，自动滚动到最新输出
+            if (panelName === 'output') {
+                const outputContainer = document.getElementById('output');
+                outputContainer.scrollTop = outputContainer.scrollHeight;
+            }
+        }
+
+        function clearCurrentPanel() {
+            switch (currentPanel) {
+                case 'terminal':
+                    clearTerminal();
+                    addOutput('终端已清空', 'info');
+                    break;
+                case 'problems':
+                    problems = [];
+                    renderProblems();
+                    addOutput('问题列表已清空', 'info');
+                    break;
+                case 'output':
+                    document.getElementById('output').innerHTML = `
+                        <div class="text-gray-400 text-sm">
+                            <div class="mb-2 text-blue-400">[系统] 输出已清空</div>
+                        </div>
+                    `;
+                    outputHistory = [];
+                    break;
+            }
+        }
+
+        // ========== 问题管理 ==========
+
+        function addProblem(file, line, message, type = 'error') {
+            const problem = {
+                id: Date.now() + Math.random(),
+                file,
+                line,
+                message,
+                type, // 'error', 'warning', 'info'
+                timestamp: new Date().toLocaleTimeString()
+            };
+
+            problems.push(problem);
+            renderProblems();
+            updateProblemCount();
+
+            // 如果不是手动触发的检查，自动切换到问题面板
+            if (problems.length > 0 && currentPanel !== 'problems') {
+                // 不自动切换，只更新计数
+            }
+        }
+
+        function renderProblems() {
+            const container = document.getElementById('problemsList');
+
+            if (problems.length === 0) {
+                container.innerHTML = `
+                    <div class="text-gray-400 text-sm text-center py-4">
+                        <i class="fa fa-check-circle text-green-500 text-2xl mb-2"></i>
+                        <p>没有检测到问题</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = problems.map(problem => {
+                const icon = problem.type === 'error'
+                    ? '<i class="fa fa-times-circle text-red-500"></i>'
+                    : problem.type === 'warning'
+                    ? '<i class="fa fa-exclamation-triangle text-yellow-500"></i>'
+                    : '<i class="fa fa-info-circle text-blue-500"></i>';
+
+                const bgColor = problem.type === 'error'
+                    ? 'bg-red-900/30 border-red-700'
+                    : problem.type === 'warning'
+                    ? 'bg-yellow-900/30 border-yellow-700'
+                    : 'bg-blue-900/30 border-blue-700';
+
+                return `
+                    <div class="p-3 ${bgColor} border rounded-lg">
+                        <div class="flex items-start justify-between">
+                            <div class="flex items-start space-x-2 flex-1">
+                                <div class="mt-0.5">${icon}</div>
+                                <div class="flex-1">
+                                    <div class="text-sm font-medium text-white">${escapeHtml(problem.message)}</div>
+                                    <div class="text-xs text-gray-400 mt-1">
+                                        <span class="text-blue-400">${problem.file}</span>
+                                        <span class="mx-1">:</span>
+                                        <span>第 ${problem.line} 行</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <button onclick="removeProblem(${problem.id})" class="text-gray-400 hover:text-white ml-2">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // 如果在分屏模式，同步更新分屏面板
+            if (isSplitMode) {
+                const splitContainer = document.getElementById('problems-split');
+                splitContainer.innerHTML = container.innerHTML;
+            }
+        }
+
+        function removeProblem(problemId) {
+            problems = problems.filter(p => p.id !== problemId);
+            renderProblems();
+            updateProblemCount();
+        }
+
+        function updateProblemCount() {
+            const countElement = document.getElementById('problemCount');
+            if (problems.length > 0) {
+                countElement.textContent = problems.length;
+                countElement.classList.remove('hidden');
+            } else {
+                countElement.classList.add('hidden');
+            }
+        }
+
+        // ========== 输出管理 ==========
+
+        function addOutput(message, type = 'info', source = '系统') {
+            const timestamp = new Date().toLocaleTimeString();
+            const outputDiv = document.getElementById('output');
+
+            let colorClass = 'text-blue-400';
+            if (type === 'error') colorClass = 'text-red-400';
+            if (type === 'warning') colorClass = 'text-yellow-400';
+            if (type === 'success') colorClass = 'text-green-400';
+
+            const outputEntry = {
+                timestamp,
+                message,
+                type,
+                source
+            };
+
+            outputHistory.push(outputEntry);
+
+            const icon = type === 'error'
+                ? 'fa-times-circle'
+                : type === 'warning'
+                ? 'fa-exclamation-triangle'
+                : type === 'success'
+                ? 'fa-check-circle'
+                : 'fa-info-circle';
+
+            outputDiv.innerHTML += `
+                <div class="mb-1">
+                    <span class="text-gray-400">[${timestamp}]</span>
+                    <span class="${colorClass}"><i class="fa ${icon}"></i> [${source}]</span>
+                    <span class="text-gray-300">${escapeHtml(message)}</span>
+                </div>
+            `;
+
+            outputDiv.scrollTop = outputDiv.scrollHeight;
+
+            // 如果在分屏模式，同步更新分屏面板
+            if (isSplitMode) {
+                const outputSplitDiv = document.getElementById('output-split');
+                outputSplitDiv.innerHTML += `
+                    <div class="mb-1">
+                        <span class="text-gray-400">[${timestamp}]</span>
+                        <span class="${colorClass}"><i class="fa ${icon}"></i> [${source}]</span>
+                        <span class="text-gray-300">${escapeHtml(message)}</span>
+                    </div>
+                `;
+                outputSplitDiv.scrollTop = outputSplitDiv.scrollHeight;
+            }
+        }
+
+        // 修改现有的API调用函数，添加输出记录
+
+        // ========== 聊天功能 ==========
+
+        let chatHistory = [];
+
+        function handleChatInput(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('chatInput');
+            const message = input.value.trim();
+
+            if (!message) return;
+
+            // 添加用户消息
+            addChatMessage(message, 'user');
+            chatHistory.push({ role: 'user', content: message });
+
+            addOutput('发送消息到 AI 助手...', 'info', '聊天');
+
+            input.value = '';
+
+            // 显示输入指示器
+            showTypingIndicator();
+
+            // 发送到后端
+            const response = await sendChatMessageToServer(message, chatHistory);
+
+            hideTypingIndicator();
+            addChatMessage(response.response, 'assistant');
+            chatHistory.push({ role: 'assistant', content: response.response });
+            addOutput('收到 AI 响应', 'success', '聊天');
+        }
+
+        function addChatMessage(message, role) {
+            const container = document.getElementById('chatMessages');
+            const isUser = role === 'user';
+
+            const messageHtml = `
+                <div class="chat-message">
+                    <div class="flex items-start space-x-3 ${isUser ? 'flex-row-reverse space-x-reverse' : ''}">
+                        <div class="w-8 h-8 ${isUser ? 'bg-green-600' : 'bg-blue-600'} rounded-full flex items-center justify-center flex-shrink-0">
+                            <i class="fa ${isUser ? 'fa-user' : 'fa-robot'}"></i>
+                        </div>
+                        <div class="flex-1 ${isUser ? 'bg-green-700' : 'bg-gray-700'} rounded-lg p-3">
+                            <p class="text-sm whitespace-pre-wrap">${escapeHtml(message)}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            container.innerHTML += messageHtml;
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function showTypingIndicator() {
+            const container = document.getElementById('chatMessages');
+            const indicator = `
+                <div id="typingIndicator" class="chat-message">
+                    <div class="flex items-start space-x-3">
+                        <div class="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center flex-shrink-0">
+                            <i class="fa fa-robot"></i>
+                        </div>
+                        <div class="bg-gray-700 rounded-lg p-3">
+                            <div class="typing-indicator flex space-x-1">
+                                <span class="w-2 h-2 bg-gray-400 rounded-full"></span>
+                                <span class="w-2 h-2 bg-gray-400 rounded-full"></span>
+                                <span class="w-2 h-2 bg-gray-400 rounded-full"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            container.innerHTML += indicator;
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function hideTypingIndicator() {
+            const indicator = document.getElementById('typingIndicator');
+            if (indicator) indicator.remove();
+        }
+
+        function clearChat() {
+            const container = document.getElementById('chatMessages');
+            container.innerHTML = `
+                <div class="chat-message">
+                    <div class="flex items-start space-x-3">
+                        <div class="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center flex-shrink-0">
+                            <i class="fa fa-robot"></i>
+                        </div>
+                        <div class="flex-1 bg-gray-700 rounded-lg p-3">
+                            <p class="text-sm">对话已清空。有什么我可以帮助你的吗？</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+            chatHistory = [];
+        }
+
+        // ========== 快速打开文件功能 ==========
+
+        let recentFiles = [];
+        const MAX_RECENT_FILES = 10;
+        let currentQuickOpenIndex = 0;
+
+        function recordRecentFile(path) {
+            recentFiles = recentFiles.filter(f => f !== path);
+            recentFiles.unshift(path);
+            if (recentFiles.length > MAX_RECENT_FILES) {
+                recentFiles = recentFiles.slice(0, MAX_RECENT_FILES);
+            }
+            localStorage.setItem('claude-ide-recent-files', JSON.stringify(recentFiles));
+        }
+
+        function loadRecentFiles() {
+            try {
+                const saved = localStorage.getItem('claude-ide-recent-files');
+                if (saved) {
+                    recentFiles = JSON.parse(saved);
+                    console.log('加载的最近文件:', recentFiles);
+                }
+            } catch (error) {
+                console.error('加载最近文件失败:', error);
+                recentFiles = [];
+            }
+        }
+
+        function initQuickOpen() {
+            loadRecentFiles();
+
+            // 清理无效的最近文件路径
+            cleanupRecentFiles();
+
+            document.addEventListener('keydown', (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
+                    e.preventDefault();
+                    showQuickOpenPanel();
+                }
+            });
+        }
+
+        // 清理无效的最近文件
+        async function cleanupRecentFiles() {
+            const validFiles = [];
+            const removedFiles = [];
+
+            for (const path of recentFiles) {
+                try {
+                    const response = await fetch(`${API_BASE}/file/content?path=${encodeURIComponent(path)}`);
+                    const data = await response.json();
+                    if (!data.error) {
+                        validFiles.push(path);
+                    } else {
+                        removedFiles.push(path);
+                    }
+                } catch (error) {
+                    removedFiles.push(path);
+                }
+            }
+
+            if (removedFiles.length > 0) {
+                recentFiles = validFiles;
+                localStorage.setItem('claude-ide-recent-files', JSON.stringify(recentFiles));
+                console.log('清理了无效的最近文件:', removedFiles);
+                addOutput(`🧹 已清理 ${removedFiles.length} 个无效的最近文件路径`, 'info', '系统');
+            }
+        }
+
+        function showQuickOpenPanel() {
+            const panel = document.createElement('div');
+            panel.id = 'quickOpenPanel';
+            panel.className = 'quick-open-panel';
+            panel.innerHTML = `
+                <div class="quick-open-overlay" onclick="closeQuickOpenPanel()"></div>
+                <div class="quick-open-container">
+                    <div class="quick-open-header">
+                        <i class="fa fa-search"></i>
+                        <input
+                            type="text"
+                            id="quickOpenInput"
+                            class="quick-open-input"
+                            placeholder="搜索文件..."
+                            autofocus
+                            oninput="filterQuickOpenFiles(this.value)"
+                            onkeydown="handleQuickOpenKeydown(event)"
+                        >
+                        <button onclick="closeQuickOpenPanel()" class="quick-open-close">
+                            <i class="fa fa-times"></i>
+                        </button>
+                    </div>
+                    <div class="quick-open-results" id="quickOpenResults"></div>
+                    <div class="quick-open-footer">
+                        <span class="text-xs text-gray-400">
+                            <span class="mr-3"><kbd class="bg-gray-700 px-1 rounded">↑↓</kbd> 导航</span>
+                            <span class="mr-3"><kbd class="bg-gray-700 px-1 rounded">Enter</kbd> 打开</span>
+                            <span><kbd class="bg-gray-700 px-1 rounded">Esc</kbd> 关闭</span>
+                        </span>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(panel);
+            loadFileListForQuickOpen();
+            filterQuickOpenFiles('');
+            setTimeout(() => {
+                document.getElementById('quickOpenInput').focus();
+            }, 100);
+        }
+
+        function closeQuickOpenPanel() {
+            const panel = document.getElementById('quickOpenPanel');
+            if (panel) panel.remove();
+        }
+
+        async function loadFileListForQuickOpen() {
+            try {
+                const response = await fetch(`${API_BASE}/files`);
+                const data = await response.json();
+                if (data.error) throw new Error(data.error);
+                window.quickOpenFileList = flattenFileTree(data);
+            } catch (error) {
+                console.error('加载文件列表失败:', error);
+                window.quickOpenFileList = [];
+            }
+        }
+
+        function flattenFileTree(tree, prefix = '') {
+            let files = [];
+            for (const [name, item] of Object.entries(tree)) {
+                if (item.type === 'folder') {
+                    const folderPrefix = prefix ? `${prefix}/${name}` : name;
+                    files = files.concat(flattenFileTree(item.children, folderPrefix));
+                } else {
+                    const fullPath = prefix ? `${prefix}/${name}` : name;
+                    files.push({
+                        name: name,
+                        path: fullPath,
+                        displayName: fullPath.replace(/\//g, '\\')
+                    });
+                }
+            }
+            return files;
+        }
+
+        function filterQuickOpenFiles(query) {
+            const resultsContainer = document.getElementById('quickOpenResults');
+            if (!resultsContainer) return;
+
+            const queryLower = query.toLowerCase();
+            let filteredFiles = [];
+
+            if (!query) {
+                filteredFiles = [
+                    ...recentFiles.map(path => ({
+                        name: path.split(/[/\\]/).pop(),
+                        path: path,
+                        displayName: path.replace(/\//g, '\\'),
+                        isRecent: true
+                    }))
+                ];
+                if (window.quickOpenFileList) {
+                    const recentSet = new Set(recentFiles);
+                    window.quickOpenFileList.forEach(file => {
+                        if (!recentSet.has(file.path)) {
+                            filteredFiles.push(file);
+                        }
+                    });
+                }
+            } else {
+                if (window.quickOpenFileList) {
+                    filteredFiles = window.quickOpenFileList.filter(file => {
+                        return file.name.toLowerCase().includes(queryLower) ||
+                               file.displayName.toLowerCase().includes(queryLower);
+                    }).map(file => ({ ...file, isRecent: recentFiles.includes(file.path) }));
+                }
+            }
+
+            filteredFiles = filteredFiles.slice(0, 10);
+            renderQuickOpenResults(filteredFiles);
+        }
+
+        function renderQuickOpenResults(files) {
+            const resultsContainer = document.getElementById('quickOpenResults');
+            if (!resultsContainer) return;
+
+            if (files.length === 0) {
+                resultsContainer.innerHTML = `
+                    <div class="quick-open-empty">
+                        <i class="fa fa-file-o text-gray-500 text-2xl mb-2"></i>
+                        <p class="text-sm text-gray-400">未找到匹配的文件</p>
+                    </div>
+                `;
+                return;
+            }
+
+            resultsContainer.innerHTML = files.map((file, index) => `
+                <div
+                    class="quick-open-item ${index === 0 ? 'selected' : ''}"
+                    onclick="openQuickOpenFile(\`${file.path.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\`)"
+                    data-index="${index}"
+                    onmouseenter="selectQuickOpenItem(${index})"
+                >
+                    <i class="fa ${getFileIconForQuickOpen(file.name)} mr-2"></i>
+                    <span class="quick-open-name">${escapeHtml(file.name)}</span>
+                    <span class="quick-open-path text-gray-400 text-xs ml-2">${escapeHtml(file.displayName)}</span>
+                    ${file.isRecent ? '<span class="quick-open-recent">最近</span>' : ''}
+                </div>
+            `).join('');
+
+            currentQuickOpenIndex = 0;
+        }
+
+        function handleQuickOpenKeydown(event) {
+            const items = document.querySelectorAll('.quick-open-item');
+            switch (event.key) {
+                case 'ArrowDown':
+                    event.preventDefault();
+                    currentQuickOpenIndex = Math.min(currentQuickOpenIndex + 1, items.length - 1);
+                    updateQuickOpenSelection();
+                    break;
+                case 'ArrowUp':
+                    event.preventDefault();
+                    currentQuickOpenIndex = Math.max(currentQuickOpenIndex - 1, 0);
+                    updateQuickOpenSelection();
+                    break;
+                case 'Enter':
+                    event.preventDefault();
+                    const selectedItem = items[currentQuickOpenIndex];
+                    if (selectedItem) selectedItem.click();
+                    break;
+                case 'Escape':
+                    event.preventDefault();
+                    closeQuickOpenPanel();
+                    break;
+            }
+        }
+
+        function updateQuickOpenSelection() {
+            const items = document.querySelectorAll('.quick-open-item');
+            items.forEach((item, index) => {
+                if (index === currentQuickOpenIndex) {
+                    item.classList.add('selected');
+                    item.scrollIntoView({ block: 'nearest' });
+                } else {
+                    item.classList.remove('selected');
+                }
+            });
+        }
+
+        function selectQuickOpenItem(index) {
+            currentQuickOpenIndex = index;
+            updateQuickOpenSelection();
+        }
+
+        async function openQuickOpenFile(path) {
+            closeQuickOpenPanel();
+            await openFile(path);
+            recordRecentFile(path);
+        }
+
+        function getFileIconForQuickOpen(filename) {
+            const ext = filename.split('.').pop();
+            const icons = {
+                'js': 'fa-file-text-o text-yellow-400',
+                'jsx': 'fa-file-text-o text-yellow-400',
+                'ts': 'fa-file-text-o text-blue-400',
+                'tsx': 'fa-file-text-o text-blue-400',
+                'html': 'fa-file-code-o text-orange-400',
+                'css': 'fa-file-code-o text-blue-400',
+                'json': 'fa-file-code-o text-green-400',
+                'md': 'fa-file-text-o text-gray-400',
+                'py': 'fa-file-text-o text-blue-300',
+                'default': 'fa-file-o text-gray-400'
+            };
+            return icons[ext] || icons['default'];
+        }
+
+        // ========== Git 集成功能 ==========
+
+        let gitStatus = null;
+        let selectedGitFiles = [];
+
+        function switchLeftPanel(panel) {
+            document.querySelectorAll('.left-panel-tab').forEach(tab => {
+                const isActive = tab.dataset.panel === panel;
+                tab.classList.toggle('text-white', isActive);
+                tab.classList.toggle('text-gray-400', !isActive);
+                tab.classList.toggle('border-blue-500', isActive);
+                tab.classList.toggle('border-transparent', !isActive);
+            });
+
+            const filesPanel = document.getElementById('leftPanelFiles');
+            const gitPanel = document.getElementById('leftPanelGit');
+
+            if (panel === 'files') {
+                filesPanel.classList.remove('hidden');
+                gitPanel.classList.add('hidden');
+            } else {
+                filesPanel.classList.add('hidden');
+                gitPanel.classList.remove('hidden');
+                refreshGitStatus();
+            }
+        }
+
+        async function refreshGitStatus() {
+            try {
+                addOutput('正在获取 Git 状态...', 'info', 'Git');
+
+                const response = await fetch(`${API_BASE}/git/status`);
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                if (!data.isRepo) {
+                    document.getElementById('gitBranchInfo').innerHTML = '<i class="fa fa-exclamation-triangle text-yellow-500"></i> 不是 Git 仓库';
+                    document.getElementById('gitChanges').innerHTML = `
+                        <div class="text-center text-gray-400 text-sm py-4">
+                            <i class="fa fa-folder-o text-gray-500 text-2xl mb-2"></i>
+                            <p>当前目录不是 Git 仓库</p>
+                            <p class="text-xs mt-2">可以使用 <code class="bg-gray-700 px-1 rounded">git init</code> 初始化</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                gitStatus = data;
+                renderGitStatus(data);
+                addOutput(`✓ Git 状态已更新，分支: ${data.currentBranch}`, 'success', 'Git');
+            } catch (error) {
+                console.error('获取 Git 状态失败:', error);
+                addOutput(`获取 Git 状态失败: ${error.message}`, 'error', 'Git');
+            }
+        }
+
+        function renderGitStatus(data) {
+            document.getElementById('currentBranch').innerHTML = `<i class="fa fa-code-branch"></i> ${data.currentBranch}`;
+
+            if (data.totalChanges === 0) {
+                document.getElementById('gitChanges').innerHTML = `
+                    <div class="text-center text-gray-400 text-sm py-4">
+                        <i class="fa fa-check-circle text-green-500 text-2xl mb-2"></i>
+                        <p>工作区干净</p>
+                        <p class="text-xs text-gray-500">没有待提交的更改</p>
+                    </div>
+                `;
+                return;
+            }
+
+            document.getElementById('gitChanges').innerHTML = data.changes.map((change, index) => {
+                const statusIcon = getGitStatusIcon(change.status);
+                const statusClass = getGitStatusClass(change.status);
+                const fileName = change.path.split(/[/\\]/).pop();
+
+                return `
+                    <div class="git-change-item ${selectedGitFiles.includes(change.path) ? 'selected' : ''}"
+                         onclick="toggleGitFileSelection('${change.path.replace(/\\/g, '\\\\')}')"
+                         ondblclick="openFileFromGit('${change.path.replace(/\\/g, '\\\\')}')">
+                        <input type="checkbox"
+                               style="min-width: 16px; margin-right: 12px;"
+                               ${change.staged ? 'checked' : ''}
+                               onclick="event.stopPropagation(); toggleGitFileStaging('${change.path.replace(/\\/g, '\\\\')}')">
+                        <i class="fa ${statusIcon}" style="width: 16px; margin-right: 8px; ${statusClass}"></i>
+                        <span class="text-sm">${escapeHtml(fileName)}</span>
+                        <span class="text-xs text-gray-400 ml-auto">${change.path}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function getGitStatusIcon(status) {
+            if (status.startsWith('M')) return 'fa-edit';
+            if (status.startsWith('A')) return 'fa-plus';
+            if (status.startsWith('D')) return 'fa-trash';
+            if (status.startsWith('R')) return 'fa-retweet';
+            if (status.startsWith('??')) return 'fa-question';
+            return 'fa-file';
+        }
+
+        function getGitStatusClass(status) {
+            if (status.startsWith('M')) return 'git-status-modified';
+            if (status.startsWith('A')) return 'git-status-added';
+            if (status.startsWith('D')) return 'git-status-deleted';
+            if (status.startsWith('??')) return 'git-status-untracked';
+            return '';
+        }
+
+        function toggleGitFileSelection(path) {
+            const index = selectedGitFiles.indexOf(path);
+            if (index > -1) {
+                selectedGitFiles.splice(index, 1);
+            } else {
+                selectedGitFiles.push(path);
+            }
+            renderGitStatus(gitStatus);
+        }
+
+        async function toggleGitFileStaging(path) {
+            try {
+                const change = gitStatus.changes.find(c => c.path === path);
+                if (!change) return;
+
+                let endpoint, action;
+                if (change.staged) {
+                    // 已暂存，取消暂存
+                    endpoint = `${API_BASE}/git/unstage`;
+                    action = '取消暂存';
+                } else {
+                    // 未暂存，暂存
+                    endpoint = `${API_BASE}/git/stage`;
+                    action = '暂存';
+                }
+
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ files: [path] })
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                addOutput(`${action}成功: ${path.split(/[/\\]/).pop()}`, 'success', 'Git');
+                refreshGitStatus();
+            } catch (error) {
+                addOutput(`操作失败: ${error.message}`, 'error', 'Git');
+            }
+        }
+
+        async function gitStageAll() {
+            if (!gitStatus || gitStatus.totalChanges === 0) {
+                addOutput('没有可暂存的文件', 'warning', 'Git');
+                return;
+            }
+
+            try {
+                const files = gitStatus.changes.map(c => c.path);
+                await fetch(`${API_BASE}/git/stage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ files })
+                });
+
+                addOutput(`✓ 已暂存 ${files.length} 个文件`, 'success', 'Git');
+                refreshGitStatus();
+            } catch (error) {
+                addOutput(`暂存失败: ${error.message}`, 'error', 'Git');
+            }
+        }
+
+        function showCommitDialog() {
+            const message = prompt('请输入提交信息:');
+            if (message && message.trim()) {
+                commitChanges(message.trim());
+            }
+        }
+
+        async function commitChanges(message) {
+            try {
+                addOutput('正在提交更改...', 'info', 'Git');
+
+                const response = await fetch(`${API_BASE}/git/commit`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message })
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                addOutput(`✓ 提交成功: ${message}`, 'success', 'Git');
+                refreshGitStatus();
+            } catch (error) {
+                addOutput(`提交失败: ${error.message}`, 'error', 'Git');
+            }
+        }
+
+        async function gitPush() {
+            try {
+                addOutput('正在推送到远程仓库...', 'info', 'Git');
+
+                const response = await fetch(`${API_BASE}/git/push`, {
+                    method: 'POST'
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                addOutput(`✓ 推送成功`, 'success', 'Git');
+            } catch (error) {
+                addOutput(`推送失败: ${error.message}`, 'error', 'Git');
+            }
+        }
+
+        async function showBranchesDialog() {
+            try {
+                const response = await fetch(`${API_BASE}/git/branches`);
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                let message = `当前分支: ${data.currentBranch}\n\n可用分支:\n`;
+                data.branches.forEach(branch => {
+                    const prefix = branch.isCurrent ? '* ' : '  ';
+                    const icon = branch.isLocal ? '📁' : '☁️';
+                    message += `${prefix}${icon} ${branch.name}\n`;
+                });
+
+                message += '\n输入要切换的分支名称:';
+                const branchName = prompt(message);
+
+                if (branchName && branchName.trim()) {
+                    await checkoutBranch(branchName.trim());
+                }
+            } catch (error) {
+                addOutput(`获取分支失败: ${error.message}`, 'error', 'Git');
+            }
+        }
+
+        async function checkoutBranch(branchName) {
+            try {
+                const response = await fetch(`${API_BASE}/git/checkout`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ branch: branchName })
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                addOutput(`✓ 已切换到分支: ${branchName}`, 'success', 'Git');
+                refreshGitStatus();
+            } catch (error) {
+                addOutput(`切换分支失败: ${error.message}`, 'error', 'Git');
+            }
+        }
+
+        async function openFileFromGit(path) {
+            await openFile(path);
+        }
+
+        // ========== 搜索和替换功能 ==========
+
+        let searchDecorations = [];
+        let currentSearchResults = [];
+        let currentMatchIndex = -1;
+        let searchHistory = [];
+        const maxSearchHistory = 20;
+
+        // 加载搜索历史
+        function loadSearchHistory() {
+            const saved = localStorage.getItem('claude-ide-search-history');
+            if (saved) {
+                try {
+                    searchHistory = JSON.parse(saved);
+                } catch (e) {
+                    searchHistory = [];
+                }
+            }
+        }
+
+        // 保存搜索历史
+        function saveSearchHistory() {
+            localStorage.setItem('claude-ide-search-history', JSON.stringify(searchHistory));
+        }
+
+        // 添加到搜索历史
+        function addToSearchHistory(text) {
+            if (!text || text.trim() === '') return;
+
+            // 移除重复项
+            searchHistory = searchHistory.filter(item => item !== text);
+
+            // 添加到开头
+            searchHistory.unshift(text);
+
+            // 限制历史记录数量
+            if (searchHistory.length > maxSearchHistory) {
+                searchHistory = searchHistory.slice(0, maxSearchHistory);
+            }
+
+            saveSearchHistory();
+        }
+
+        // 显示搜索历史下拉菜单
+        function showSearchHistoryDropdown() {
+            const input = document.getElementById('searchFindInput');
+            const existingDropdown = document.getElementById('searchHistoryDropdown');
+            if (existingDropdown) {
+                existingDropdown.remove();
+                return;
+            }
+
+            if (searchHistory.length === 0) return;
+
+            const dropdown = document.createElement('div');
+            dropdown.id = 'searchHistoryDropdown';
+            dropdown.className = 'absolute bg-gray-800 border border-gray-600 rounded shadow-lg mt-1 max-h-60 overflow-y-auto z-50';
+            dropdown.style.cssText = 'top: 100%; left: 0; right: 0;';
+
+            searchHistory.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'px-3 py-2 hover:bg-gray-700 cursor-pointer text-sm text-gray-300';
+                div.textContent = item;
+                div.onclick = async () => {
+                    try {
+                        input.value = item;
+                        dropdown.remove();
+                        await performSearch();
+                    } catch (error) {
+                        console.error('搜索历史点击错误:', error);
+                        updateStatus('搜索失败: ' + error.message, 'error');
+                    }
+                };
+                dropdown.appendChild(div);
+            });
+
+            input.parentElement.style.position = 'relative';
+            input.parentElement.appendChild(dropdown);
+
+            // 点击外部关闭
+            setTimeout(() => {
+                document.addEventListener('click', function closeDropdown(e) {
+                    if (!dropdown.contains(e.target) && e.target !== input) {
+                        dropdown.remove();
+                        document.removeEventListener('click', closeDropdown);
+                    }
+                });
+            }, 0);
+        }
+
+        function showSearchPanel() {
+            switchPanel('search');
+            document.getElementById('searchFindInput').focus();
+        }
+
+        function getSearchOptions() {
+            return {
+                caseSensitive: document.getElementById('searchCaseSensitive').checked,
+                regex: document.getElementById('searchRegex').checked,
+                wholeWord: document.getElementById('searchWholeWord').checked,
+                searchAllFiles: document.getElementById('searchAllFiles').checked
+            };
+        }
+
+        function escapeRegExp(string) {
+            return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        function buildSearchPattern(searchText, options) {
+            try {
+                if (options.regex) {
+                    return new RegExp(searchText, options.caseSensitive ? 'g' : 'gi');
+                } else {
+                    let pattern = escapeRegExp(searchText);
+                    if (options.wholeWord) {
+                        pattern = '\\b' + pattern + '\\b';
+                    }
+                    return new RegExp(pattern, options.caseSensitive ? 'g' : 'gi');
+                }
+            } catch (error) {
+                console.error('构建搜索模式错误:', error);
+                // 返回一个匹配空字符串的正则表达式
+                return new RegExp('', options.caseSensitive ? 'g' : 'gi');
+            }
+        }
+
+        function highlightText(text, searchText, options) {
+            // 安全检查
+            if (!text || typeof text !== 'string') {
+                return { html: '', count: 0 };
+            }
+            if (!searchText || typeof searchText !== 'string') {
+                return { html: escapeHtml(text), count: 0 };
+            }
+
+            try {
+                const pattern = buildSearchPattern(searchText, options);
+                const matches = text.match(pattern);
+                if (!matches) return { html: escapeHtml(text), count: 0 };
+
+                const count = matches.length;
+                let lastIndex = 0;
+                let html = '';
+
+                text.replace(pattern, (match, offset) => {
+                    html += escapeHtml(text.substring(lastIndex, offset));
+                    html += '<span class="bg-yellow-500 text-black px-0.5 rounded">' + escapeHtml(match) + '</span>';
+                    lastIndex = offset + match.length;
+                    return match;
+                });
+
+                html += escapeHtml(text.substring(lastIndex));
+                return { html, count };
+            } catch (error) {
+                console.error('highlightText 错误:', error);
+                return { html: escapeHtml(text), count: 0 };
+            }
+        }
+
+        async function performSearch() {
+            try {
+                const searchText = document.getElementById('searchFindInput').value;
+                if (!searchText) {
+                    updateStatus('请输入搜索内容', 'warning');
+                    return;
+                }
+
+                // 添加到搜索历史
+                addToSearchHistory(searchText);
+
+                const options = getSearchOptions();
+                console.log('搜索选项:', options);
+
+                // 切换搜索模式时清除之前的结果
+                currentSearchResults = [];
+                currentMatchIndex = -1;
+
+                if (options.searchAllFiles) {
+                    // 全局搜索
+                    await globalSearch(searchText, options);
+                } else {
+                    // 当前文件搜索
+                    currentFileSearch(searchText, options);
+                }
+            } catch (error) {
+                console.error('搜索错误:', error);
+                updateStatus('搜索失败: ' + error.message, 'error');
+
+                const resultsContainer = document.getElementById('searchResults');
+                if (resultsContainer) {
+                    resultsContainer.innerHTML = `
+                        <div class="text-red-400 text-sm text-center py-8">
+                            <p>搜索出错: ${escapeHtml(error.message)}</p>
+                        </div>
+                    `;
+                }
+            }
+        }
+
+        function currentFileSearch(searchText, options) {
+            if (!editor) {
+                updateStatus('没有打开的文件', 'warning');
+                return;
+            }
+
+            try {
+                const content = editor.getValue();
+                const pattern = buildSearchPattern(searchText, options);
+                const matches = content.match(pattern);
+
+                const countSpan = document.getElementById('searchResultCount');
+                const resultsContainer = document.getElementById('searchResults');
+
+                if (!matches || matches.length === 0) {
+                    countSpan.textContent = '无结果';
+                    resultsContainer.innerHTML = `
+                        <div class="text-gray-400 text-sm text-center py-8">
+                            <p>未找到 "${escapeHtml(searchText)}"</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                countSpan.textContent = `${matches.length} 个结果`;
+
+                // 收集所有匹配位置
+                const regex = new RegExp(pattern.source, pattern.flags.replace('g', ''));
+
+                for (let line = 1; line <= editor.getModel().getLineCount(); line++) {
+                    const lineContent = editor.getModel().getLineContent(line);
+                    regex.lastIndex = 0;
+                    let match;
+                    while ((match = regex.exec(lineContent)) !== null) {
+                        currentSearchResults.push({
+                            line,
+                            column: match.index + 1,
+                            text: match[0],
+                            lineContent: lineContent.trim()
+                        });
+                    }
+                }
+
+                console.log('搜索结果:', currentSearchResults.length, '个匹配');
+
+                // 显示结果列表
+                displaySearchResults(currentSearchResults, searchText, currentFile?.path || '当前文件');
+
+                // 跳转到第一个结果
+                if (currentSearchResults.length > 0) {
+                    currentMatchIndex = 0;
+                    jumpToMatch(0);
+                }
+            } catch (error) {
+                console.error('文件搜索错误:', error);
+                updateStatus('搜索失败: ' + error.message, 'error');
+            }
+        }
+
+        function displaySearchResults(results, searchText, fileName, highlightIndex = -1) {
+            try {
+                const resultsContainer = document.getElementById('searchResults');
+
+                if (!resultsContainer) return;
+
+                if (results.length === 0) {
+                    resultsContainer.innerHTML = `
+                        <div class="text-gray-400 text-sm text-center py-8">
+                            <p>未找到 "${escapeHtml(searchText)}"</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                let html = `<div class="text-xs text-gray-400 mb-3">在 ${escapeHtml(fileName)} 中找到 ${results.length} 个结果</div>`;
+
+                results.forEach((result, index) => {
+                    try {
+                        const highlighted = highlightText(result.lineContent, searchText, getSearchOptions());
+                        const isActive = index === (highlightIndex >= 0 ? highlightIndex : currentMatchIndex);
+                        html += `
+                            <div class="search-result-item mb-2 p-2 rounded cursor-pointer hover:bg-gray-700 ${isActive ? 'bg-blue-900 border border-blue-500' : ''}"
+                                 data-index="${index}"
+                                 onclick="jumpToMatch(${index})">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-xs text-blue-400">第 ${result.line} 行</span>
+                                    <span class="text-xs text-gray-500">列 ${result.column}</span>
+                                </div>
+                                <div class="text-sm font-mono">${highlighted.html}</div>
+                            </div>
+                        `;
+                    } catch (error) {
+                        console.error('渲染搜索结果项错误:', error, result);
+                        // 跳过错误的结果项
+                    }
+                });
+
+                resultsContainer.innerHTML = html;
+            } catch (error) {
+                console.error('显示搜索结果错误:', error);
+            }
+        }
+
+        function jumpToMatch(index) {
+            if (index < 0 || index >= currentSearchResults.length) {
+                console.warn('Invalid index:', index, 'Results length:', currentSearchResults.length);
+                return;
+            }
+
+            currentMatchIndex = index;
+            const match = currentSearchResults[index];
+
+            try {
+                editor.revealLineInCenter(match.line);
+                editor.setPosition({ lineNumber: match.line, column: match.column });
+                editor.setSelection({
+                    startLineNumber: match.line,
+                    startColumn: match.column,
+                    endLineNumber: match.line,
+                    endColumn: match.column + match.text.length
+                });
+            } catch (error) {
+                console.error('Editor navigation error:', error);
+            }
+
+            // 更新高亮显示，不重新渲染整个列表
+            try {
+                const resultsContainer = document.getElementById('searchResults');
+                if (!resultsContainer) return;
+
+                const items = resultsContainer.querySelectorAll('.search-result-item');
+                items.forEach((item, i) => {
+                    if (i === index) {
+                        item.classList.add('bg-blue-900', 'border', 'border-blue-500');
+                    } else {
+                        item.classList.remove('bg-blue-900', 'border', 'border-blue-500');
+                    }
+                });
+
+                // 滚动到当前项
+                const activeItem = items[index];
+                if (activeItem) {
+                    activeItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            } catch (error) {
+                console.error('UI update error:', error);
+            }
+        }
+
+        async function findNext() {
+            const searchText = document.getElementById('searchFindInput').value;
+            if (!searchText) {
+                updateStatus('请输入搜索内容', 'warning');
+                document.getElementById('searchFindInput').focus();
+                return;
+            }
+
+            if (currentSearchResults.length === 0) {
+                await performSearch();
+            }
+
+            if (currentSearchResults.length === 0) {
+                updateStatus('未找到匹配结果', 'warning');
+                return;
+            }
+
+            currentMatchIndex = (currentMatchIndex + 1) % currentSearchResults.length;
+            jumpToMatch(currentMatchIndex);
+        }
+
+        async function findPrevious() {
+            const searchText = document.getElementById('searchFindInput').value;
+            if (!searchText) {
+                updateStatus('请输入搜索内容', 'warning');
+                document.getElementById('searchFindInput').focus();
+                return;
+            }
+
+            if (currentSearchResults.length === 0) {
+                await performSearch();
+            }
+
+            if (currentSearchResults.length === 0) {
+                updateStatus('未找到匹配结果', 'warning');
+                return;
+            }
+
+            // 计算上一个索引（处理循环）
+            currentMatchIndex = currentMatchIndex - 1;
+            if (currentMatchIndex < 0) {
+                currentMatchIndex = currentSearchResults.length - 1;
+            }
+            jumpToMatch(currentMatchIndex);
+        }
+
+        function replaceOne() {
+            if (!editor || currentMatchIndex < 0 || currentMatchIndex >= currentSearchResults.length) {
+                updateStatus('没有可替换的内容', 'warning');
+                return;
+            }
+
+            const replaceText = document.getElementById('searchReplaceInput').value;
+            const match = currentSearchResults[currentMatchIndex];
+
+            const line = match.line;
+            const lineContent = editor.getModel().getLineContent(line);
+
+            const options = getSearchOptions();
+            const pattern = buildSearchPattern(document.getElementById('searchFindInput').value, options);
+
+            const newLineContent = lineContent.replace(pattern, replaceText);
+
+            editor.executeEdits('replace', [{
+                range: new monaco.Range(line, 1, line, lineContent.length + 1),
+                text: newLineContent
+            }]);
+
+            // 重新搜索
+            performSearch();
+        }
+
+        async function replaceAll() {
+            if (!editor) return;
+
+            const searchText = document.getElementById('searchFindInput').value;
+            const replaceText = document.getElementById('searchReplaceInput').value;
+            const options = getSearchOptions();
+
+            if (!searchText) {
+                updateStatus('请输入搜索内容', 'warning');
+                return;
+            }
+
+            const content = editor.getValue();
+            const pattern = buildSearchPattern(searchText, options);
+            const newContent = content.replace(pattern, replaceText);
+
+            const matches = content.match(pattern);
+            const count = matches ? matches.length : 0;
+
+            if (count === 0) {
+                updateStatus('没有可替换的内容', 'warning');
+                return;
+            }
+
+            editor.setValue(newContent);
+            updateStatus(`已替换 ${count} 处`, 'success');
+
+            // 重新搜索
+            performSearch();
+        }
+
+        async function globalSearch(searchText, options) {
+            const resultsContainer = document.getElementById('searchResults');
+            const countSpan = document.getElementById('searchResultCount');
+
+            resultsContainer.innerHTML = '<div class="text-center py-8"><i class="fa fa-spinner fa-spin text-blue-500 text-2xl"></i><p class="text-gray-400 mt-2">正在搜索...</p></div>';
+
+            try {
+                // 获取所有文件
+                const allFiles = await getAllFiles(fileSystem, '');
+                const pattern = buildSearchPattern(searchText, options);
+
+                let totalResults = 0;
+                const fileResults = [];
+
+                for (const file of allFiles) {
+                    const content = await loadFileContent(file.path);
+                    if (content) {
+                        const matches = content.content.match(pattern);
+                        if (matches && matches.length > 0) {
+                            totalResults += matches.length;
+                            const lines = content.content.split('\n');
+                            const results = [];
+
+                            lines.forEach((line, lineIndex) => {
+                                const lineNum = lineIndex + 1;
+                                const match = line.match(pattern);
+                                if (match) {
+                                    results.push({
+                                        line: lineNum,
+                                        column: line.indexOf(match[0]) + 1,
+                                        text: match[0],
+                                        lineContent: line.trim()
+                                    });
+                                }
+                            });
+
+                            if (results.length > 0) {
+                                fileResults.push({
+                                    path: file.path,
+                                    name: file.name,
+                                    results: results
+                                });
+                            }
+                        }
+                    }
+                }
+
+                countSpan.textContent = `${totalResults} 个结果`;
+
+                if (totalResults === 0) {
+                    resultsContainer.innerHTML = `
+                        <div class="text-gray-400 text-sm text-center py-8">
+                            <p>未找到 "${escapeHtml(searchText)}"</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                // 显示全局搜索结果
+                let html = `<div class="text-xs text-gray-400 mb-3">在 ${fileResults.length} 个文件中找到 ${totalResults} 个结果</div>`;
+
+                fileResults.forEach(file => {
+                    const escapedPath = file.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    html += `
+                        <div class="mb-3">
+                            <div class="flex items-center justify-between px-2 py-1 bg-gray-800 rounded cursor-pointer hover:bg-gray-700" data-action="open-file" data-path="${escapedPath}">
+                                <span class="text-sm font-medium text-white">${escapeHtml(file.name)}</span>
+                                <span class="text-xs text-gray-400">${file.results.length} 个结果</span>
+                            </div>
+                            <div class="ml-4 mt-1 space-y-1">
+                    `;
+
+                    file.results.slice(0, 10).forEach(result => {
+                        const highlighted = highlightText(result.lineContent, searchText, options);
+                        html += `
+                            <div class="text-xs font-mono p-1 rounded hover:bg-gray-700 cursor-pointer"
+                                 data-action="jump-to-line" data-path="${escapedPath}" data-line="${result.line}">
+                                <span class="text-blue-400">${result.line}:</span>
+                                <span>${highlighted.html}</span>
+                            </div>
+                        `;
+                    });
+
+                    if (file.results.length > 10) {
+                        html += `<div class="text-xs text-gray-500 p-1">还有 ${file.results.length - 10} 个结果...</div>`;
+                    }
+
+                    html += `</div></div>`;
+                });
+
+                resultsContainer.innerHTML = html;
+
+                // 绑定事件处理器
+                resultsContainer.querySelectorAll('[data-action="open-file"]').forEach(el => {
+                    el.addEventListener('click', async () => {
+                        try {
+                            const path = el.getAttribute('data-path');
+                            await openFile(path);
+                        } catch (error) {
+                            console.error('打开文件失败:', error);
+                        }
+                    });
+                });
+
+                resultsContainer.querySelectorAll('[data-action="jump-to-line"]').forEach(el => {
+                    el.addEventListener('click', async (event) => {
+                        try {
+                            event.stopPropagation();
+                            const path = el.getAttribute('data-path');
+                            const line = parseInt(el.getAttribute('data-line'));
+                            await openFile(path);
+                            setTimeout(() => {
+                                if (editor) {
+                                    editor.revealLineInCenter(line);
+                                }
+                            }, 100);
+                        } catch (error) {
+                            console.error('跳转到行失败:', error);
+                        }
+                    });
+                });
+
+            } catch (error) {
+                console.error('全局搜索失败:', error);
+                resultsContainer.innerHTML = `
+                    <div class="text-red-400 text-sm text-center py-8">
+                        <p>搜索失败: ${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function getAllFiles(items, path) {
+            let files = [];
+            for (const name of Object.keys(items)) {
+                const item = items[name];
+                const fullPath = path ? `${path}/${name}` : name;
+                if (item.type === 'folder') {
+                    files = files.concat(await getAllFiles(item.children, fullPath));
+                } else {
+                    files.push({
+                        path: fullPath.replace(/\//g, '\\'),
+                        name: name
+                    });
+                }
+            }
+            return files;
+        }
+
+        // ========== 设置面板功能 ==========
+
+        let settings = {
+            fontSize: 14,
+            tabSize: 4,
+            lineNumbers: true,
+            autoSave: true,
+            autoSaveInterval: 2000,
+            apiKey: '',
+            baseUrl: '',
+            model: 'claude-sonnet-4-20250514'
+        };
+
+        // 加载设置
+        function loadSettings() {
+            const saved = localStorage.getItem('claude-ide-settings');
+            if (saved) {
+                try {
+                    settings = { ...settings, ...JSON.parse(saved) };
+                } catch (e) {
+                    console.error('加载设置失败:', e);
+                }
+            }
+            applySettings();
+        }
+
+        // 保存设置
+        function saveSettings() {
+            localStorage.setItem('claude-ide-settings', JSON.stringify(settings));
+        }
+
+        // 应用设置
+        function applySettings() {
+            // 应用编辑器设置
+            if (editor) {
+                editor.updateOptions({
+                    fontSize: settings.fontSize,
+                    tabSize: settings.tabSize,
+                    lineNumbers: settings.lineNumbers ? 'on' : 'off'
+                });
+            }
+
+            // 更新 UI 控件值
+            document.getElementById('settingFontSize').value = settings.fontSize;
+            document.getElementById('fontSizeValue').textContent = settings.fontSize + 'px';
+            document.getElementById('settingTabSize').value = settings.tabSize;
+            document.getElementById('settingLineNumbers').checked = settings.lineNumbers;
+            document.getElementById('settingAutoSave').checked = settings.autoSave;
+            document.getElementById('settingAutoSaveInterval').value = settings.autoSaveInterval;
+            document.getElementById('settingApiKey').value = settings.apiKey || '';
+            document.getElementById('settingBaseUrl').value = settings.baseUrl || '';
+            document.getElementById('settingModel').value = settings.model || 'claude-sonnet-4-20250514';
+        }
+
+        // 打开设置面板
+        function openSettingsPanel() {
+            loadSettings();
+            document.getElementById('settingsModal').classList.remove('hidden');
+        }
+
+        // 关闭设置面板
+        function closeSettingsPanel() {
+            const modal = document.getElementById('settingsModal');
+            if (modal) {
+                modal.classList.add('hidden');
+            }
+        }
+
+        // 点击模态框外部关闭 - 延迟绑定
+        document.addEventListener('DOMContentLoaded', function() {
+            const modal = document.getElementById('settingsModal');
+            if (modal) {
+                modal.addEventListener('click', function(e) {
+                    if (e.target === this) {
+                        closeSettingsPanel();
+                    }
+                });
+            }
+        });
+
+        // ESC 键关闭设置面板
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                const modal = document.getElementById('settingsModal');
+                if (modal && !modal.classList.contains('hidden')) {
+                    closeSettingsPanel();
+                }
+            }
+        });
+
+        // 更新字体大小
+        function updateEditorFontSize(value) {
+            settings.fontSize = parseInt(value);
+            document.getElementById('fontSizeValue').textContent = value + 'px';
+            if (editor) {
+                editor.updateOptions({ fontSize: settings.fontSize });
+            }
+            saveSettings();
+        }
+
+        // 更新 Tab 大小
+        function updateEditorTabSize(value) {
+            settings.tabSize = parseInt(value);
+            if (editor) {
+                editor.updateOptions({ tabSize: settings.tabSize });
+            }
+            saveSettings();
+        }
+
+        // 更新行号显示
+        function updateLineNumbers(checked) {
+            settings.lineNumbers = checked;
+            if (editor) {
+                editor.updateOptions({ lineNumbers: checked ? 'on' : 'off' });
+            }
+            saveSettings();
+        }
+
+        // 更新自动保存
+        function updateAutoSave(checked) {
+            settings.autoSave = checked;
+            saveSettings();
+        }
+
+        // 更新自动保存间隔
+        function updateAutoSaveInterval(value) {
+            settings.autoSaveInterval = parseInt(value);
+            saveSettings();
+        }
+
+        // 重置面板大小
+        function resetLayoutSizes() {
+            document.getElementById('leftSidebar').style.width = '256px';
+            document.getElementById('rightSidebar').style.width = '400px';
+            document.getElementById('bottomPanel').style.height = '200px';
+            if (editor) editor.layout();
+            saveLayout();
+            updateStatus('面板大小已重置', 'success');
+        }
+
+        // 保存 API Key
+        function saveApiKey() {
+            const apiKey = document.getElementById('settingApiKey').value.trim();
+            settings.apiKey = apiKey;
+            saveSettings();
+            updateStatus('API Key 已保存', 'success');
+        }
+
+        // 保存 Base URL
+        function saveBaseUrl() {
+            const baseUrl = document.getElementById('settingBaseUrl').value.trim();
+            settings.baseUrl = baseUrl;
+            saveSettings();
+            updateStatus('Base URL 已保存', 'success');
+        }
+
+        // 保存模型
+        function saveModel(value) {
+            settings.model = value;
+            saveSettings();
+        }
+
+        // ========== 工具函数 ==========
+
+        function escapeHtml(text) {
+            if (text === null || text === undefined) return '';
+            if (typeof text !== 'string') text = String(text);
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function updateStatus(message, type = 'info') {
+            const status = document.getElementById('status');
+            const icons = {
+                success: '<i class="fa fa-check-circle text-green-500"></i>',
+                error: '<i class="fa fa-exclamation-circle text-red-500"></i>',
+                loading: '<i class="fa fa-spinner fa-spin text-yellow-500"></i>',
+                info: '<i class="fa fa-info-circle text-blue-500"></i>'
+            };
+            status.innerHTML = `${icons[type]} ${message}`;
+
+            // 3秒后恢复默认状态
+            if (type !== 'loading') {
+                setTimeout(() => {
+                    status.innerHTML = '<i class="fa fa-circle text-green-500"></i> 连接到服务器';
+                }, 3000);
+            }
+        }
+
+        // 自动保存功能
+        let saveTimeout;
+        editor?.onDidChangeModelContent?.(() => {
+            if (currentFile) {
+                clearTimeout(saveTimeout);
+                saveTimeout = setTimeout(() => {
+                    const content = editor.getValue();
+                    saveFile(currentFile.path, content);
+                }, 2000); // 2秒后自动保存
+            }
+        });
+
+        // 快捷键支持
+        document.addEventListener('keydown', (e) => {
+            // Ctrl+S 保存
+            if (e.ctrlKey && e.key === 's') {
+                e.preventDefault();
+                if (currentFile) {
+                    const content = editor.getValue();
+                    saveFile(currentFile.path, content);
+                }
+            }
+            // Ctrl+N 新建文件
+            if (e.ctrlKey && e.key === 'n') {
+                e.preventDefault();
+                createNewFile();
+            }
+            // Ctrl+R 刷新
+            if (e.ctrlKey && e.key === 'r') {
+                e.preventDefault();
+                refreshFiles();
+            }
+            // Ctrl+F 在当前文件中搜索
+            if (e.ctrlKey && !e.shiftKey && e.key === 'f') {
+                e.preventDefault();
+                document.getElementById('searchAllFiles').checked = false;
+                showSearchPanel();
+            }
+            // Ctrl+Shift+F 在所有文件中搜索
+            if (e.ctrlKey && e.shiftKey && (e.key === 'F' || e.key === 'f')) {
+                e.preventDefault();
+                document.getElementById('searchAllFiles').checked = true;
+                showSearchPanel();
+            }
+            // Ctrl+H 替换
+            if (e.ctrlKey && e.key === 'h') {
+                e.preventDefault();
+                showSearchPanel();
+                document.getElementById('searchReplaceInput').focus();
+            }
+            // F3 查找下一个
+            if (e.key === 'F3') {
+                e.preventDefault();
+                if (e.shiftKey) {
+                    findPrevious();
+                } else {
+                    findNext();
+                }
+            }
+        });
+    </script>
+
+    <!-- 设置面板模态框 -->
+    <div id="settingsModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-gray-800 rounded-lg shadow-xl w-full max-w-2xl mx-4 max-h-[80vh] overflow-hidden flex flex-col">
+            <!-- 标题栏 -->
+            <div class="flex items-center justify-between px-6 py-4 border-b border-gray-700">
+                <h2 class="text-lg font-semibold text-white">
+                    <i class="fa fa-cog mr-2"></i> 设置
+                </h2>
+                <button onclick="closeSettingsPanel()" class="p-1 hover:bg-gray-700 rounded">
+                    <i class="fa fa-times text-gray-400"></i>
+                </button>
+            </div>
+
+            <!-- 设置内容 -->
+            <div class="flex-1 overflow-y-auto p-6">
+                <!-- 编辑器设置 -->
+                <div class="mb-6">
+                    <h3 class="text-sm font-semibold text-blue-400 mb-3 flex items-center">
+                        <i class="fa fa-edit mr-2"></i> 编辑器设置
+                    </h3>
+                    <div class="space-y-4">
+                        <!-- 字体大小 -->
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm text-gray-300">字体大小</label>
+                            <div class="flex items-center space-x-3">
+                                <input
+                                    type="range"
+                                    id="settingFontSize"
+                                    min="12"
+                                    max="24"
+                                    value="14"
+                                    class="w-32"
+                                    onchange="updateEditorFontSize(this.value)"
+                                >
+                                <span id="fontSizeValue" class="text-sm text-gray-400 w-8">14px</span>
+                            </div>
+                        </div>
+
+                        <!-- Tab 大小 -->
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm text-gray-300">Tab 大小</label>
+                            <select id="settingTabSize" class="bg-gray-700 text-white px-3 py-1 rounded border border-gray-600 text-sm" onchange="updateEditorTabSize(this.value)">
+                                <option value="2">2 空格</option>
+                                <option value="4" selected>4 空格</option>
+                                <option value="8">8 空格</option>
+                            </select>
+                        </div>
+
+                        <!-- 行号显示 -->
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm text-gray-300">显示行号</label>
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" id="settingLineNumbers" class="sr-only peer" checked onchange="updateLineNumbers(this.checked)">
+                                <div class="w-11 h-6 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                            </label>
+                        </div>
+
+                        <!-- 自动保存 -->
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm text-gray-300">自动保存</label>
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" id="settingAutoSave" class="sr-only peer" checked onchange="updateAutoSave(this.checked)">
+                                <div class="w-11 h-6 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                            </label>
+                        </div>
+
+                        <!-- 自动保存间隔 -->
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm text-gray-300">自动保存间隔</label>
+                            <select id="settingAutoSaveInterval" class="bg-gray-700 text-white px-3 py-1 rounded border border-gray-600 text-sm" onchange="updateAutoSaveInterval(this.value)">
+                                <option value="1000">1 秒</option>
+                                <option value="2000" selected>2 秒</option>
+                                <option value="5000">5 秒</option>
+                                <option value="10000">10 秒</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 界面设置 -->
+                <div class="mb-6">
+                    <h3 class="text-sm font-semibold text-blue-400 mb-3 flex items-center">
+                        <i class="fa fa-desktop mr-2"></i> 界面设置
+                    </h3>
+                    <div class="space-y-4">
+                        <button onclick="resetLayoutSizes()" class="w-full px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded text-sm">
+                            <i class="fa fa-refresh mr-2"></i> 重置面板大小
+                        </button>
+                    </div>
+                </div>
+
+                <!-- API 设置 -->
+                <div class="mb-6">
+                    <h3 class="text-sm font-semibold text-blue-400 mb-3 flex items-center">
+                        <i class="fa fa-plug mr-2"></i> API 设置
+                    </h3>
+                    <div class="space-y-4">
+                        <!-- API Key -->
+                        <div>
+                            <label class="text-sm text-gray-300 mb-1 block">API Key</label>
+                            <div class="flex space-x-2">
+                                <input
+                                    type="password"
+                                    id="settingApiKey"
+                                    placeholder="输入 API Key"
+                                    class="flex-1 bg-gray-700 text-white px-3 py-2 rounded border border-gray-600 text-sm focus:border-blue-500 focus:outline-none"
+                                >
+                                <button onclick="saveApiKey()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm">
+                                    保存
+                                </button>
+                            </div>
+                            <p class="text-xs text-gray-500 mt-1">保存到本地存储，刷新页面后保留</p>
+                        </div>
+
+                        <!-- Base URL -->
+                        <div>
+                            <label class="text-sm text-gray-300 mb-1 block">Base URL</label>
+                            <div class="flex space-x-2">
+                                <input
+                                    type="text"
+                                    id="settingBaseUrl"
+                                    placeholder="https://open.bigmodel.cn/api/anthropic"
+                                    class="flex-1 bg-gray-700 text-white px-3 py-2 rounded border border-gray-600 text-sm focus:border-blue-500 focus:outline-none"
+                                >
+                                <button onclick="saveBaseUrl()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm">
+                                    保存
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 模型选择 -->
+                        <div>
+                            <label class="text-sm text-gray-300 mb-1 block">模型</label>
+                            <select id="settingModel" class="w-full bg-gray-700 text-white px-3 py-2 rounded border border-gray-600 text-sm" onchange="saveModel(this.value)">
+                                <option value="claude-sonnet-4-20250514">Claude Sonnet 4</option>
+                                <option value="claude-opus-4-20250514">Claude Opus 4</option>
+                                <option value="claude-3-5-sonnet-20241022">Claude 3.5 Sonnet</option>
+                                <option value="claude-3-haiku-20240307">Claude 3 Haiku</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 底部按钮 -->
+            <div class="flex justify-end space-x-3 px-6 py-4 border-t border-gray-700">
+                <button onclick="closeSettingsPanel()" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded">
+                    关闭
+                </button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

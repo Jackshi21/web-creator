@@ -457,6 +457,30 @@ app.post('/api/git/stage', async (req, res) => {
     }
 });
 
+// Git 取消暂存文件
+app.post('/api/git/unstage', async (req, res) => {
+    try {
+        const { files } = req.body;
+
+        if (!Array.isArray(files) || files.length === 0) {
+            return res.status(400).json({ error: '请提供要取消暂存的文件列表' });
+        }
+
+        const { exec } = require('child_process');
+        const { promisify } = require('util');
+        const execAsync = promisify(exec);
+
+        // 取消暂存文件
+        const filesStr = files.map(f => `"${f}"`).join(' ');
+        await execAsync(`git reset ${filesStr}`, { cwd: WORK_DIR });
+
+        res.json({ success: true, message: '文件已取消暂存' });
+    } catch (error) {
+        console.error('Git unstage error:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
 // Git 提交
 app.post('/api/git/commit', async (req, res) => {
     try {
